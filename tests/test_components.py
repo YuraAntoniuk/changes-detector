@@ -7,7 +7,7 @@ from src.data.dataset import LEVIRCDDataset
 from src.encoding.encoders import difference_encode, encode_batch, rate_encode
 from src.losses import BCEDiceLoss
 from src.metrics import OpCounter, RegionSpikeCounter, SegMetricsAccumulator
-from src.pipeline import build_model, forward_pass
+from src.pipeline import build_model, enable_spike_tracking, forward_pass, spike_rate_penalty
 from tests.conftest import IMAGE_SIZE, PATCH_SIZE
 
 
@@ -49,6 +49,33 @@ def test_rate_pair_shares_randomness():
     s1, s2 = encode_batch(img1, img2, TrainConfig().encoding)
     assert (s1 != s2)[:, :, :, :16].sum() == 0, "unchanged pixels must fire identically"
     assert (s1 != s2)[:, :, :, 16:].sum() > 0
+
+
+def test_spike_rate_penalty_is_differentiable_and_clears_state():
+    cfg = TrainConfig()
+    cfg.encoding.time_steps = 2
+    model = build_model(cfg)
+    enable_spike_tracking(model)
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    forward_pass(model, img1, img2, cfg)
+    penalty = spike_rate_penalty(model)
+    assert 0 <= penalty.item() <= 1
+    penalty.backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.parameters())
+    assert all(m.rate_steps == 0 for m in model.modules() if hasattr(m, "rate_steps"))
+
+
+def test_silent_input_stays_silent_without_bias_and_bn():
+    cfg = TrainConfig()
+    cfg.encoding.kind = "difference"
+    cfg.encoding.time_steps = 2
+    cfg.model_cfg.bias = False
+    cfg.model_cfg.use_bn = False
+    model = build_model(cfg).eval()
+    img = torch.rand(1, 3, 32, 32)
+    with torch.no_grad():
+        forward_pass(model, img, img, cfg)
+    assert all(s == 0 for s, _ in model.spike_rate_report().values())
 
 
 def test_region_spike_counter_splits_by_mask():

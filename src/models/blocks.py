@@ -25,15 +25,21 @@ class SpikingConvBlock(nn.Module):
         beta: float = 0.9,
         use_bn: bool = True,
         spike_grad=None,
+        threshold: float = 1.0,
+        bias: bool = True,
     ):
         super().__init__()
-        self.conv = nn.Conv2d(in_ch, out_ch, 3, padding=1)
+        self.conv = nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=bias)
         self.bn = nn.BatchNorm2d(out_ch) if use_bn else nn.Identity()
         self.lif = snn.Leaky(
             beta=beta,
+            threshold=threshold,
             spike_grad=spike_grad or surrogate.fast_sigmoid(slope=25),
             init_hidden=False,
         )
+        # differentiable spike rate for the regularizer, see spike_rate_penalty
+        self.track_rate = False
+        self.rate_sum, self.rate_steps = 0.0, 0
         # float64: at float32 small increments vanish once the totals reach ~1e9
         self.register_buffer("spike_count", torch.zeros((), dtype=torch.float64))
         self.register_buffer("neuron_count", torch.zeros((), dtype=torch.float64))
@@ -44,6 +50,9 @@ class SpikingConvBlock(nn.Module):
     def forward(self, x: torch.Tensor, mem: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         cur = self.bn(self.conv(x))
         spk, mem = self.lif(cur, mem)
+        if self.track_rate and self.training:
+            self.rate_sum = self.rate_sum + spk.mean()
+            self.rate_steps += 1
         # eval-only: keeps training fast and avoids double counting when
         # gradient checkpointing recomputes a time step
         if not self.training:

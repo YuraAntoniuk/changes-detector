@@ -13,7 +13,7 @@ from src.config import CHECKPOINT_DIR, RESULTS_DIR, RUNS_DIR, TrainConfig
 from src.data.dataset import LEVIRCDDataset
 from src.losses import BCEDiceLoss
 from src.metrics import SegMetricsAccumulator
-from src.pipeline import build_model, forward_pass, load_checkpoint
+from src.pipeline import build_model, enable_spike_tracking, forward_pass, load_checkpoint, spike_rate_penalty
 from src.results import append_csv_row, env_info, truncate_csv, write_json
 
 
@@ -27,6 +27,10 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     p.add_argument("--diff-gain", type=float, default=defaults.encoding.diff_gain)
     p.add_argument("--diff-reduce", choices=["max", "mean"], default=defaults.encoding.diff_reduce)
     p.add_argument("--beta", type=float, default=defaults.model_cfg.beta)
+    p.add_argument("--lif-threshold", type=float, default=defaults.model_cfg.lif_threshold)
+    p.add_argument("--no-bias", action="store_true", help="spiking convs without bias")
+    p.add_argument("--no-bn", action="store_true", help="spiking blocks without BatchNorm")
+    p.add_argument("--spike-reg", type=float, default=defaults.spike_reg, help="spike-rate penalty weight")
     p.add_argument("--upsample", choices=["nearest", "transpose"], default=defaults.model_cfg.upsample)
     p.add_argument("--patch-size", type=int, default=defaults.data.patch_size)
     p.add_argument("--crops-per-image", type=int, default=defaults.data.crops_per_image)
@@ -49,6 +53,8 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
         "other flags are ignored except --num-workers and --data-root",
     )
     args = p.parse_args()
+    if args.spike_reg and args.use_checkpointing:
+        p.error("--spike-reg cannot be combined with --use-checkpointing")
 
     cfg = TrainConfig(
         model=args.model,
@@ -57,6 +63,7 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
         lr=args.lr,
         min_lr=args.min_lr,
         change_class_weight=args.change_class_weight,
+        spike_reg=args.spike_reg,
         seed=args.seed,
         use_checkpointing=args.use_checkpointing,
         max_steps_per_epoch=args.max_steps_per_epoch,
@@ -71,6 +78,9 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     cfg.encoding.diff_gain = args.diff_gain
     cfg.encoding.diff_reduce = args.diff_reduce
     cfg.model_cfg.beta = args.beta
+    cfg.model_cfg.lif_threshold = args.lif_threshold
+    cfg.model_cfg.bias = not args.no_bias
+    cfg.model_cfg.use_bn = not args.no_bn
     cfg.model_cfg.upsample = args.upsample
     cfg.run_name = args.run_name or f"{cfg.model}_{cfg.encoding.kind}_{int(time.time())}"
     return cfg, Path(args.resume) if args.resume else None
@@ -133,6 +143,9 @@ def main() -> None:
     )
 
     model = build_model(cfg).to(device)
+    use_spike_reg = cfg.model == "snn" and cfg.spike_reg > 0
+    if use_spike_reg:
+        enable_spike_tracking(model)
     loss_fn = BCEDiceLoss(
         pos_weight=cfg.change_class_weight, bce_weight=cfg.bce_weight, dice_weight=cfg.dice_weight
     ).to(device)
@@ -182,6 +195,8 @@ def main() -> None:
 
             logits = forward_pass(model, img1, img2, cfg)
             loss = loss_fn(logits, label)
+            if use_spike_reg:
+                loss = loss + cfg.spike_reg * spike_rate_penalty(model)
 
             optimizer.zero_grad()
             loss.backward()

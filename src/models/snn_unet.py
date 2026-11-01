@@ -43,6 +43,8 @@ class SiameseSpikingUNet(nn.Module):
         channels: tuple[int, ...] = (16, 32, 64, 128),
         bottleneck: int = 256,
         beta: float = 0.9,
+        lif_threshold: float = 1.0,
+        bias: bool = True,
         use_bn: bool = True,
         fusion_mode: str = "absdiff",
         upsample: str = "nearest",
@@ -50,7 +52,7 @@ class SiameseSpikingUNet(nn.Module):
     ):
         super().__init__()
         self.use_checkpointing = use_checkpointing
-        block_factory = lambda i, o: SpikingConvBlock(i, o, beta=beta, use_bn=use_bn)
+        block_factory = lambda i, o: SpikingConvBlock(i, o, beta=beta, use_bn=use_bn, threshold=lif_threshold, bias=bias)
         self.encoder_stages, self.bottleneck_block = build_encoder(
             in_ch, channels, bottleneck, block_factory, spiking=True
         )
@@ -122,13 +124,15 @@ class SpikingUNet(nn.Module):
         channels: tuple[int, ...] = (16, 32, 64, 128),
         bottleneck: int = 256,
         beta: float = 0.9,
+        lif_threshold: float = 1.0,
+        bias: bool = True,
         use_bn: bool = True,
         upsample: str = "nearest",
         use_checkpointing: bool = False,
     ):
         super().__init__()
         self.use_checkpointing = use_checkpointing
-        block_factory = lambda i, o: SpikingConvBlock(i, o, beta=beta, use_bn=use_bn)
+        block_factory = lambda i, o: SpikingConvBlock(i, o, beta=beta, use_bn=use_bn, threshold=lif_threshold, bias=bias)
         self.encoder_stages, self.bottleneck_block = build_encoder(
             in_ch, channels, bottleneck, block_factory, spiking=True
         )

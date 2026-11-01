@@ -8,6 +8,7 @@ import torch
 from src.config import TrainConfig
 from src.encoding.encoders import encode_batch
 from src.models.baseline_cnn import FCEF, FCSiamDiff
+from src.models.blocks import SpikingConvBlock
 from src.models.snn_unet import SiameseSpikingUNet, SpikingUNet
 
 # encoding.kind -> (siamese model builder, single-stream model builder)
@@ -23,6 +24,9 @@ def build_model(cfg: TrainConfig) -> torch.nn.Module:
     kwargs = {"channels": mc.channels, "bottleneck": mc.bottleneck, "upsample": mc.upsample}
     if cfg.model == "snn":
         kwargs["beta"] = mc.beta
+        kwargs["lif_threshold"] = mc.lif_threshold
+        kwargs["bias"] = mc.bias
+        kwargs["use_bn"] = mc.use_bn
         kwargs["use_checkpointing"] = cfg.use_checkpointing
     if cfg.encoding.kind == "difference":
         if cfg.model == "snn":
@@ -40,6 +44,24 @@ def forward_pass(model: torch.nn.Module, img1: torch.Tensor, img2: torch.Tensor,
     if isinstance(encoded, tuple):
         return model(*encoded)
     return model(encoded)
+
+
+def enable_spike_tracking(model: torch.nn.Module) -> None:
+    for m in model.modules():
+        if isinstance(m, SpikingConvBlock):
+            m.track_rate = True
+
+
+def spike_rate_penalty(model: torch.nn.Module) -> torch.Tensor:
+    """Mean spike rate of the last forward pass, averaged per layer rather than
+    per neuron: each layer's operation count is of the same order, whereas a
+    per-neuron mean would be dominated by the large shallow layers."""
+    rates = []
+    for m in model.modules():
+        if isinstance(m, SpikingConvBlock) and m.rate_steps:
+            rates.append(m.rate_sum / m.rate_steps)
+            m.rate_sum, m.rate_steps = 0.0, 0
+    return torch.stack(rates).mean()
 
 
 class _PortableUnpickler(pickle.Unpickler):

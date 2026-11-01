@@ -40,6 +40,10 @@ class ModelConfig:
     channels: tuple[int, ...] = (16, 32, 64, 128)
     bottleneck: int = 256
     beta: float = 0.9  # LIF membrane decay (SNN models only)
+    lif_threshold: float = 1.0  # higher: fewer spikes (SNN models only)
+    # bias=False and use_bn=False let a neuron with no input spikes stay silent (SNN models only)
+    bias: bool = True
+    use_bn: bool = True
     fusion_mode: str = "absdiff"  # "absdiff" | "concat" | "both" -- see FeatureFusion
     # decoder upsampling: "nearest" keeps spike maps binary, so every SNN decoder
     # conv is driven by spikes (accumulates only); "transpose" (learnable
@@ -58,6 +62,7 @@ class TrainConfig:
     change_class_weight: float = 3.0
     bce_weight: float = 1.0
     dice_weight: float = 1.0
+    spike_reg: float = 0.0  # lambda of the spike-rate penalty added to the loss (SNN models only)
     seed: int = 0
     run_name: str = ""
     max_steps_per_epoch: int = 0  # 0 = full epoch
