@@ -17,6 +17,21 @@ class ConvBlock(nn.Module):
         return self.act(self.bn(self.conv(x)))
 
 
+class PerStepBatchNorm(nn.Module):
+    """One BatchNorm per time step (BNTT, Kim & Panda 2021): layer activity
+    grows over the first steps as membranes charge, so statistics shared across
+    T fit no single step. The owning model sets `step` before each time step.
+    """
+
+    def __init__(self, num_features: int, time_steps: int):
+        super().__init__()
+        self.norms = nn.ModuleList(nn.BatchNorm2d(num_features) for _ in range(time_steps))
+        self.step = 0
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.norms[self.step](x)
+
+
 class SpikingConvBlock(nn.Module):
     def __init__(
         self,
@@ -27,14 +42,27 @@ class SpikingConvBlock(nn.Module):
         spike_grad=None,
         threshold: float = 1.0,
         bias: bool = True,
+        bn_steps: int = 1,
+        spike_slope: float = 25.0,
+        bn_scale_threshold: bool = False,
     ):
         super().__init__()
         self.conv = nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=bias)
-        self.bn = nn.BatchNorm2d(out_ch) if use_bn else nn.Identity()
+        if not use_bn:
+            self.bn = nn.Identity()
+        elif bn_steps > 1:
+            self.bn = PerStepBatchNorm(out_ch, bn_steps)
+        else:
+            self.bn = nn.BatchNorm2d(out_ch)
+        if bn_scale_threshold:
+            # tdBN (Zheng et al. 2021): start the current's std at the LIF threshold
+            for m in self.bn.modules():
+                if isinstance(m, nn.BatchNorm2d):
+                    nn.init.constant_(m.weight, threshold)
         self.lif = snn.Leaky(
             beta=beta,
             threshold=threshold,
-            spike_grad=spike_grad or surrogate.fast_sigmoid(slope=25),
+            spike_grad=spike_grad or surrogate.fast_sigmoid(slope=spike_slope),
             init_hidden=False,
         )
         # differentiable spike rate for the regularizer, see spike_rate_penalty

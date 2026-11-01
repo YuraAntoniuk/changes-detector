@@ -30,6 +30,10 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     p.add_argument("--lif-threshold", type=float, default=defaults.model_cfg.lif_threshold)
     p.add_argument("--no-bias", action="store_true", help="spiking convs without bias")
     p.add_argument("--no-bn", action="store_true", help="spiking blocks without BatchNorm")
+    p.add_argument("--bn-per-step", action="store_true", help="separate BatchNorm for each time step")
+    p.add_argument("--spike-slope", type=float, default=defaults.model_cfg.spike_slope, help="surrogate gradient slope")
+    p.add_argument("--bn-scale-threshold", action="store_true", help="tdBN: BatchNorm weight starts at the threshold")
+    p.add_argument("--readout", choices=["spike", "membrane"], default=defaults.model_cfg.readout)
     p.add_argument("--spike-reg", type=float, default=defaults.spike_reg, help="spike-rate penalty weight")
     p.add_argument("--upsample", choices=["nearest", "transpose"], default=defaults.model_cfg.upsample)
     p.add_argument("--patch-size", type=int, default=defaults.data.patch_size)
@@ -81,6 +85,10 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     cfg.model_cfg.lif_threshold = args.lif_threshold
     cfg.model_cfg.bias = not args.no_bias
     cfg.model_cfg.use_bn = not args.no_bn
+    cfg.model_cfg.bn_per_step = args.bn_per_step
+    cfg.model_cfg.spike_slope = args.spike_slope
+    cfg.model_cfg.bn_scale_threshold = args.bn_scale_threshold
+    cfg.model_cfg.readout = args.readout
     cfg.model_cfg.upsample = args.upsample
     cfg.run_name = args.run_name or f"{cfg.model}_{cfg.encoding.kind}_{int(time.time())}"
     return cfg, Path(args.resume) if args.resume else None

@@ -44,6 +44,12 @@ class ModelConfig:
     # bias=False and use_bn=False let a neuron with no input spikes stay silent (SNN models only)
     bias: bool = True
     use_bn: bool = True
+    bn_per_step: bool = False  # separate BatchNorm for each time step, see PerStepBatchNorm (SNN models only)
+    spike_slope: float = 25.0  # fast-sigmoid surrogate slope; lower: wider gradient (SNN models only)
+    bn_scale_threshold: bool = False  # tdBN: BatchNorm weight starts at the LIF threshold (SNN models only)
+    # head input: "spike" keeps the whole model on accumulates; "membrane" reads
+    # the last decoder layer's real-valued potential at a small MAC cost (SNN models only)
+    readout: str = "spike"
     fusion_mode: str = "absdiff"  # "absdiff" | "concat" | "both" -- see FeatureFusion
     # decoder upsampling: "nearest" keeps spike maps binary, so every SNN decoder
     # conv is driven by spikes (accumulates only); "transpose" (learnable

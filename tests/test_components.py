@@ -7,6 +7,7 @@ from src.data.dataset import LEVIRCDDataset
 from src.encoding.encoders import difference_encode, encode_batch, rate_encode
 from src.losses import BCEDiceLoss
 from src.metrics import OpCounter, RegionSpikeCounter, SegMetricsAccumulator
+from src.models.blocks import PerStepBatchNorm
 from src.pipeline import build_model, enable_spike_tracking, forward_pass, spike_rate_penalty
 from tests.conftest import IMAGE_SIZE, PATCH_SIZE
 
@@ -76,6 +77,69 @@ def test_silent_input_stays_silent_without_bias_and_bn():
     with torch.no_grad():
         forward_pass(model, img, img, cfg)
     assert all(s == 0 for s, _ in model.spike_rate_report().values())
+
+
+@pytest.mark.parametrize("encoding", ["rate", "difference"])
+def test_per_step_batchnorm_gives_each_time_step_its_own_statistics(encoding):
+    cfg = TrainConfig()
+    cfg.encoding.kind = encoding
+    cfg.encoding.time_steps = 3
+    cfg.model_cfg.bn_per_step = True
+    model = build_model(cfg)
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    forward_pass(model, img1, img2, cfg).sum().backward()
+    per_step = [m for m in model.modules() if isinstance(m, PerStepBatchNorm)]
+    assert per_step and all(len(m.norms) == 3 for m in per_step)
+    for m in per_step:
+        assert all(n.num_batches_tracked > 0 and n.weight.grad is not None for n in m.norms)
+    # membranes charge over time, so deep layers must not share one mean across steps
+    means = [n.running_mean for n in per_step[-1].norms]
+    assert not torch.equal(means[0], means[1])
+
+
+def test_per_step_batchnorm_survives_gradient_checkpointing():
+    cfg = TrainConfig()
+    cfg.encoding.time_steps = 2
+    cfg.model_cfg.bn_per_step = True
+    cfg.use_checkpointing = True
+    model = build_model(cfg)
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    forward_pass(model, img1, img2, cfg).sum().backward()
+    assert all(p.grad is not None for p in model.parameters())
+
+
+def test_bn_per_step_off_keeps_checkpoint_layout():
+    keys = build_model(TrainConfig()).state_dict().keys()
+    assert "encoder_stages.0.block.bn.weight" in keys
+
+
+@pytest.mark.parametrize("encoding", ["rate", "difference"])
+def test_membrane_readout_costs_macs_only_in_the_head(encoding):
+    cfg = TrainConfig()
+    cfg.encoding.kind = encoding
+    cfg.encoding.time_steps = 2
+    cfg.model_cfg.readout = "membrane"
+    model = build_model(cfg)
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    forward_pass(model, img1, img2, cfg).sum().backward()
+    assert all(p.grad is not None for p in model.parameters())
+    model.eval()
+    ops = OpCounter(model)
+    with torch.no_grad():
+        forward_pass(model, img1, img2, cfg)
+    ops.remove()
+    assert ops.stats["head"]["mac"] > 0
+    assert all(s["mac"] == 0 for name, s in ops.stats.items() if name != "head")
+
+
+def test_bn_scale_threshold_initialises_every_norm():
+    cfg = TrainConfig()
+    cfg.encoding.time_steps = 2
+    cfg.model_cfg.lif_threshold = 2.0
+    cfg.model_cfg.bn_per_step = True
+    cfg.model_cfg.bn_scale_threshold = True
+    norms = [m for m in build_model(cfg).modules() if isinstance(m, nn.BatchNorm2d)]
+    assert norms and all((n.weight == 2.0).all() for n in norms)
 
 
 def test_region_spike_counter_splits_by_mask():
