@@ -24,6 +24,8 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     p.add_argument("--encoding", choices=["rate", "difference", "spectral"], default=defaults.encoding.kind)
     p.add_argument("--time-steps", type=int, default=defaults.encoding.time_steps)
     p.add_argument("--diff-threshold", type=float, default=defaults.encoding.diff_threshold)
+    p.add_argument("--diff-gain", type=float, default=defaults.encoding.diff_gain)
+    p.add_argument("--diff-reduce", choices=["max", "mean"], default=defaults.encoding.diff_reduce)
     p.add_argument("--beta", type=float, default=defaults.model_cfg.beta)
     p.add_argument("--upsample", choices=["nearest", "transpose"], default=defaults.model_cfg.upsample)
     p.add_argument("--patch-size", type=int, default=defaults.data.patch_size)
@@ -66,6 +68,8 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     cfg.encoding.kind = args.encoding
     cfg.encoding.time_steps = args.time_steps
     cfg.encoding.diff_threshold = args.diff_threshold
+    cfg.encoding.diff_gain = args.diff_gain
+    cfg.encoding.diff_reduce = args.diff_reduce
     cfg.model_cfg.beta = args.beta
     cfg.model_cfg.upsample = args.upsample
     cfg.run_name = args.run_name or f"{cfg.model}_{cfg.encoding.kind}_{int(time.time())}"

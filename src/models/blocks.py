@@ -34,8 +34,9 @@ class SpikingConvBlock(nn.Module):
             spike_grad=spike_grad or surrogate.fast_sigmoid(slope=25),
             init_hidden=False,
         )
-        self.register_buffer("spike_count", torch.zeros(()))
-        self.register_buffer("neuron_count", torch.zeros(()))
+        # float64: at float32 small increments vanish once the totals reach ~1e9
+        self.register_buffer("spike_count", torch.zeros((), dtype=torch.float64))
+        self.register_buffer("neuron_count", torch.zeros((), dtype=torch.float64))
 
     def init_mem(self) -> torch.Tensor:
         return self.lif.init_leaky()

@@ -118,7 +118,7 @@ class SpikingUNet(nn.Module):
 
     def __init__(
         self,
-        in_ch: int = 1,
+        in_ch: int = 2,
         channels: tuple[int, ...] = (16, 32, 64, 128),
         bottleneck: int = 256,
         beta: float = 0.9,
@@ -149,7 +149,7 @@ class SpikingUNet(nn.Module):
         return self.head(x), (enc_mems, bott_mem, dec_mems)
 
     def forward(self, s: torch.Tensor) -> torch.Tensor:
-        """s: [T,B,1,H,W] spike train -> [B,1,H,W] logits."""
+        """s: [T,B,2,H,W] ON/OFF spike train -> [B,1,H,W] logits."""
         time_steps = s.shape[0]
         enc_mems = [stage.block.init_mem() for stage in self.encoder_stages]
         bott_mem = self.bottleneck_block.init_mem()

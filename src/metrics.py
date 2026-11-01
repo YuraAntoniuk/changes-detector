@@ -47,6 +47,46 @@ def summarize_spike_rates(report: dict[str, tuple[float, float]]) -> dict[str, f
     return out
 
 
+class RegionSpikeCounter:
+    """Spike rate of the given layers split by the ground-truth mask.
+
+    Call `set_mask` before each forward pass. In a downsampled layer a neuron
+    counts as "changed" if its cell contains any changed pixel, so deep layers
+    lean towards "changed". `neuron_updates` counts neurons x time steps: each
+    update costs a BatchNorm scale and a LIF decay that OpCounter leaves out.
+    """
+
+    def __init__(self, layers: list[nn.Module]):
+        self.mask: torch.Tensor | None = None
+        self.spikes = {"changed": 0.0, "unchanged": 0.0}
+        self.neurons = {"changed": 0.0, "unchanged": 0.0}
+        self.handles = [m.register_forward_hook(self._hook) for m in layers]
+
+    def set_mask(self, mask: torch.Tensor) -> None:
+        self.mask = mask.float()
+
+    def _hook(self, m, inp, out):
+        spk = out[0]
+        changed = nn.functional.adaptive_max_pool2d(self.mask, spk.shape[-2:])
+        changed_spikes = (spk * changed).sum().item()
+        changed_neurons = changed.sum().item() * spk.shape[1]
+        self.spikes["changed"] += changed_spikes
+        self.spikes["unchanged"] += spk.sum().item() - changed_spikes
+        self.neurons["changed"] += changed_neurons
+        self.neurons["unchanged"] += spk.numel() - changed_neurons
+
+    def remove(self) -> None:
+        for h in self.handles:
+            h.remove()
+
+    def summary(self, num_samples: int) -> dict[str, float]:
+        return {
+            "rate_changed": self.spikes["changed"] / max(1.0, self.neurons["changed"]),
+            "rate_unchanged": self.spikes["unchanged"] / max(1.0, self.neurons["unchanged"]),
+            "neuron_updates_per_sample": sum(self.neurons.values()) / max(1, num_samples),
+        }
+
+
 def _dense_macs(m: nn.Module, x: torch.Tensor, out: torch.Tensor) -> int:
     """Dense multiply-accumulates of one conv call, summed over the batch."""
     kh, kw = m.kernel_size

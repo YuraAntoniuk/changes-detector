@@ -10,6 +10,7 @@ results can be read without TensorBoard or a Python session:
     results/<run>/eval_<split>.json  test/val/train metrics, spike rates, op counts
     results/summary.csv             one row per evaluate.py call, all runs together
 """
+import argparse
 import csv
 import dataclasses
 import json
@@ -20,6 +21,9 @@ import time
 from pathlib import Path
 
 import torch
+
+from src.config import RESULTS_DIR
+from src.metrics import ENERGY_PER_AC_J, ENERGY_PER_MAC_J
 
 
 def env_info() -> dict:
@@ -108,3 +112,46 @@ def mean_std(values: list[float]) -> tuple[float, float]:
     if len(values) == 1:
         return values[0], 0.0
     return statistics.mean(values), statistics.stdev(values)
+
+
+def build_comparison(summary_path: Path, out_path: Path, baseline_run: str, split: str = "test") -> list[dict]:
+    """One row per run (its latest evaluation), with operations and energy
+    relative to the baseline's dense MACs. An SNN's own `energy_ratio_vs_ann`
+    compares it with its own structure, which for a single-stream model is not
+    the two-branch baseline."""
+    with summary_path.open(newline="", encoding="utf-8") as f:
+        latest = {r["run_name"]: r for r in csv.DictReader(f) if r["split"] == split}
+    base_macs = float(latest[baseline_run]["dense_macs_per_pass"])
+    table = []
+    for run, r in latest.items():
+        is_snn = r["model"] == "snn"
+        ac = float(r["ac_per_sample"]) if is_snn else 0.0
+        mac = float(r["mac_per_sample"]) if is_snn else float(r["dense_macs_per_pass"])
+        table.append({
+            "run_name": run,
+            "encoding": r["encoding"],
+            "time_steps": r["time_steps"],
+            "precision": r["precision"],
+            "recall": r["recall"],
+            "f1": r["f1"],
+            "f1_std": r["f1_std"],
+            "iou": r["iou"],
+            "spike_rate": r["spike_rate"],
+            "spike_rate_changed": r.get("spike_rate_changed", ""),
+            "spike_rate_unchanged": r.get("spike_rate_unchanged", ""),
+            "ac": _fmt(ac),
+            "mac": _fmt(mac),
+            "ops_vs_baseline": _fmt((ac + mac) / base_macs),
+            "energy_vs_baseline": _fmt((ac * ENERGY_PER_AC_J + mac * ENERGY_PER_MAC_J) / (base_macs * ENERGY_PER_MAC_J)),
+        })
+    _write_csv(out_path, list(table[0]), table)
+    return table
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="build the E1-E4 comparison table from results/summary.csv")
+    parser.add_argument("--baseline", default="E1_baseline")
+    parser.add_argument("--split", default="test")
+    args = parser.parse_args()
+    for row in build_comparison(RESULTS_DIR / "summary.csv", RESULTS_DIR / "comparison.csv", args.baseline, args.split):
+        print(row)

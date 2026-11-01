@@ -31,6 +31,8 @@ class EncodingConfig:
     time_steps: int = 8
     # threshold on normalized (0-1) absolute pixel difference, used by "difference" encoding
     diff_threshold: float = 0.1
+    diff_gain: float = 1.0  # gamma of the ON/OFF spike probability
+    diff_reduce: str = "max"  # "max" | "mean": how RGB differences become one signed value
 
 
 @dataclass

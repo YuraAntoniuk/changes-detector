@@ -8,6 +8,7 @@ import app
 import evaluate
 import train
 from src.pipeline import load_checkpoint
+from src.results import build_comparison
 from src.selfcheck import run_checks
 from tests.conftest import PATCH_SIZE
 
@@ -63,6 +64,10 @@ def test_train_resume_evaluate(model_kind, levir_root, out_dirs, monkeypatch, ca
     assert (res / "smoke" / "eval_train.json").exists()
     summary = (res / "summary.csv").read_text(encoding="utf-8").strip().splitlines()
     assert len(summary) == 1 + 2 and summary[0].startswith("timestamp,run_name,split")
+    table = build_comparison(res / "summary.csv", res / "comparison.csv", "smoke")
+    assert len(table) == 1
+    if model_kind == "baseline":
+        assert float(table[0]["ops_vs_baseline"]) == 1
 
 
 def test_ui_detection_and_selfcheck(levir_root, out_dirs, monkeypatch):

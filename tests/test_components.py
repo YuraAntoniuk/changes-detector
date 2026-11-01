@@ -6,7 +6,7 @@ from src.config import TrainConfig
 from src.data.dataset import LEVIRCDDataset
 from src.encoding.encoders import difference_encode, encode_batch, rate_encode
 from src.losses import BCEDiceLoss
-from src.metrics import OpCounter, SegMetricsAccumulator
+from src.metrics import OpCounter, RegionSpikeCounter, SegMetricsAccumulator
 from src.pipeline import build_model, forward_pass
 from tests.conftest import IMAGE_SIZE, PATCH_SIZE
 
@@ -26,9 +26,44 @@ def test_difference_encode_is_silent_where_nothing_changed():
     img2 = img1.clone()
     img2[:, :, :8] = (img2[:, :, :8] + 0.6).clamp(max=1.0)
     spikes = difference_encode(img1, img2, time_steps=8, threshold=0.1)
-    assert spikes.shape == (8, 2, 1, 16, 16)
+    assert spikes.shape == (8, 2, 2, 16, 16)
     assert spikes[:, :, :, 8:].sum() == 0
     assert spikes[:, :, :, :8].sum() > 0
+
+
+def test_difference_encode_separates_polarity_and_applies_gain():
+    img1 = torch.full((1, 3, 8, 8), 0.5)
+    img2 = img1.clone()
+    img2[:, :, :4] = 1.0  # brighter: ON only
+    img2[:, :, 4:] = 0.0  # darker: OFF only
+    spikes = difference_encode(img1, img2, time_steps=8, threshold=0.1, gain=10.0)
+    on, off = spikes[:, :, 0], spikes[:, :, 1]
+    assert on[:, :, :4].mean() == 1 and off[:, :, :4].sum() == 0
+    assert off[:, :, 4:].mean() == 1 and on[:, :, 4:].sum() == 0
+
+
+def test_rate_pair_shares_randomness():
+    img1 = torch.rand(2, 3, 32, 32)
+    img2 = img1.clone()
+    img2[:, :, 16:] = 1 - img2[:, :, 16:]
+    s1, s2 = encode_batch(img1, img2, TrainConfig().encoding)
+    assert (s1 != s2)[:, :, :, :16].sum() == 0, "unchanged pixels must fire identically"
+    assert (s1 != s2)[:, :, :, 16:].sum() > 0
+
+
+def test_region_spike_counter_splits_by_mask():
+    layer = nn.Identity()
+    counter = RegionSpikeCounter([layer])
+    mask = torch.zeros(1, 1, 4, 4)
+    mask[:, :, :2] = 1
+    counter.set_mask(mask)
+    spk = torch.zeros(1, 2, 4, 4)
+    spk[:, :, :2] = 1
+    # the hook reads out[0], as SpikingConvBlock returns (spk, mem)
+    counter._hook(layer, None, (spk, None))
+    s = counter.summary(1)
+    assert s["rate_changed"] == 1 and s["rate_unchanged"] == 0
+    assert s["neuron_updates_per_sample"] == 32
 
 
 def test_encode_batch_dispatch_and_spectral_guard():

@@ -3,9 +3,10 @@ import argparse
 import torch
 from torch.utils.data import DataLoader
 
-from src.metrics import OpCounter, SegMetricsAccumulator, summarize_spike_rates
+from src.metrics import OpCounter, RegionSpikeCounter, SegMetricsAccumulator, summarize_spike_rates
 from src.config import RESULTS_DIR, DataConfig, TrainConfig
 from src.data.dataset import LEVIRCDDataset
+from src.models.blocks import SpikingConvBlock
 from src.pipeline import build_model, forward_pass, load_checkpoint
 from src.results import append_csv_row, env_info, mean_std, write_json
 
@@ -32,24 +33,30 @@ def evaluate_once(model, dl, cfg: TrainConfig, device, seed: int) -> dict:
     torch.manual_seed(seed)
     if hasattr(model, "reset_spike_stats"):
         model.reset_spike_stats()
+    is_snn = hasattr(model, "spike_rate_report")
     ops = OpCounter(model)
+    regions = RegionSpikeCounter([m for m in model.modules() if isinstance(m, SpikingConvBlock)]) if is_snn else None
     metrics = SegMetricsAccumulator()
     num_samples = 0
     with torch.no_grad():
         for img1, img2, label in dl:
             img1, img2, label = img1.to(device), img2.to(device), label.to(device)
+            if regions:
+                regions.set_mask(label)
             logits = forward_pass(model, img1, img2, cfg)
             metrics.update(logits, label)
             num_samples += img1.shape[0]
     ops.remove()
+    if regions:
+        regions.remove()
 
-    is_snn = hasattr(model, "spike_rate_report")
     time_steps = cfg.encoding.time_steps if is_snn else 1
     return {
         "seed": seed,
         "num_samples": num_samples,
         "metrics": metrics.compute(),
         "spike_rates": summarize_spike_rates(model.spike_rate_report()) if is_snn else None,
+        "spike_regions": regions.summary(num_samples) if is_snn else None,
         "efficiency": ops.summary(num_samples, time_steps=time_steps),
     }
 
@@ -83,6 +90,7 @@ def main() -> None:
             print(f"  {k}: {m:.4f} ± {s:.4f} over seeds {seeds}")
     if is_snn:
         print("spike rates (output, per neuron per step):", last["spike_rates"])
+        print("spike rates by ground-truth region:", last["spike_regions"])
 
     eff = last["efficiency"]
     p = cfg.data.patch_size
@@ -111,6 +119,8 @@ def main() -> None:
         agg["spike_rate_overall"], agg["spike_rate_overall_std"] = mean_std(
             [r["spike_rates"]["overall"] for r in runs]
         )
+        for k in ("rate_changed", "rate_unchanged", "neuron_updates_per_sample"):
+            agg[k] = mean_std([r["spike_regions"][k] for r in runs])[0]
 
     write_json(RESULTS_DIR / run_name / f"eval_{args.split}.json", {
         "checkpoint": str(args.checkpoint),
@@ -143,6 +153,9 @@ def main() -> None:
         "iou": agg["iou"],
         "iou_std": agg["iou_std"],
         "spike_rate": agg.get("spike_rate_overall", ""),
+        "spike_rate_changed": agg.get("rate_changed", ""),
+        "spike_rate_unchanged": agg.get("rate_unchanged", ""),
+        "neuron_updates_per_sample": agg.get("neuron_updates_per_sample", ""),
         "ac_per_sample": agg["ac_per_sample"],
         "mac_per_sample": agg["mac_per_sample"],
         "dense_macs_per_pass": eff["dense_macs_per_pass"],

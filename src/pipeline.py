@@ -26,7 +26,7 @@ def build_model(cfg: TrainConfig) -> torch.nn.Module:
         kwargs["use_checkpointing"] = cfg.use_checkpointing
     if cfg.encoding.kind == "difference":
         if cfg.model == "snn":
-            kwargs["in_ch"] = 1
+            kwargs["in_ch"] = 2  # ON + OFF event channels
         return single_stream_cls(**kwargs)
     return siamese_cls(fusion_mode=mc.fusion_mode, **kwargs)
 

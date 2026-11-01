@@ -19,23 +19,40 @@ def rate_encode(img: torch.Tensor, time_steps: int, gain: float = 1.0) -> torch.
     return spikegen.rate(img, num_steps=time_steps, gain=gain)
 
 
+def rate_encode_pair(
+    img_t1: torch.Tensor, img_t2: torch.Tensor, time_steps: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rate-code both dates with shared random numbers, so a pixel with equal
+    values fires identically in both trains and |S1-S2| has rate |x1-x2|
+    (independent sampling would give x1+x2-2*x1*x2 on unchanged pixels)."""
+    u = torch.rand((time_steps, *img_t1.shape), device=img_t1.device)
+    return (u < img_t1).float(), (u < img_t2).float()
+
+
 def difference_encode(
     img_t1: torch.Tensor,
     img_t2: torch.Tensor,
     time_steps: int,
     threshold: float,
+    gain: float = 1.0,
     reduce: Literal["max", "mean"] = "max",
 ) -> torch.Tensor:
-    """img_t1, img_t2: [B,C,H,W] in [0,1] -> [T,B,1,H,W] spikes in {0,1}.
+    """img_t1, img_t2: [B,C,H,W] in [0,1] -> [T,B,2,H,W] spikes in {0,1}.
 
-    Single event stream: magnitude of |t2-t1| above `threshold`, rate-coded so
-    sub-threshold pixels never fire while above-threshold pixels get a
-    magnitude-modulated spike train (not an identical frame repeated T times).
+    Two event channels, ON (t2 brighter) and OFF (t2 darker). The colour channels
+    are reduced to one signed value by the largest per-channel change ("max") or
+    their mean ("mean"). P(spike) = min(1, gain * max(0, +-diff - threshold) / (1 - threshold)),
+    so sub-threshold pixels never fire and the spike train is magnitude-modulated.
     """
-    diff = (img_t2 - img_t1).abs()
-    mag = diff.amax(dim=1, keepdim=True) if reduce == "max" else diff.mean(dim=1, keepdim=True)
-    mag = (mag - threshold).clamp(min=0) / max(1e-6, 1 - threshold)
-    return spikegen.rate(mag, num_steps=time_steps)
+    diff = img_t2 - img_t1
+    if reduce == "max":
+        on, off = diff.amax(dim=1, keepdim=True), (-diff).amax(dim=1, keepdim=True)
+    else:
+        on = diff.mean(dim=1, keepdim=True)
+        off = -on
+    prob = torch.cat([on, off], dim=1)
+    prob = (gain * (prob - threshold).clamp(min=0) / max(1e-6, 1 - threshold)).clamp(max=1)
+    return spikegen.rate(prob, num_steps=time_steps)
 
 
 def compute_spectral_indices(
@@ -69,9 +86,11 @@ def encode_batch(
     tuple -> two-branch Siamese model, single Tensor -> single-stream model.
     """
     if cfg.kind == "rate":
-        return rate_encode(img_t1, cfg.time_steps), rate_encode(img_t2, cfg.time_steps)
+        return rate_encode_pair(img_t1, img_t2, cfg.time_steps)
     if cfg.kind == "difference":
-        return difference_encode(img_t1, img_t2, cfg.time_steps, cfg.diff_threshold)
+        return difference_encode(
+            img_t1, img_t2, cfg.time_steps, cfg.diff_threshold, cfg.diff_gain, cfg.diff_reduce
+        )
     if cfg.kind == "spectral":
         raise NotImplementedError(
             "spectral-index encoding needs multispectral bands (NIR/SWIR); "
