@@ -1,4 +1,5 @@
 import argparse
+import csv
 import random
 import time
 from pathlib import Path
@@ -8,11 +9,12 @@ import torch
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 
-from src.config import CHECKPOINT_DIR, RUNS_DIR, TrainConfig
+from src.config import CHECKPOINT_DIR, RESULTS_DIR, RUNS_DIR, TrainConfig
 from src.data.dataset import LEVIRCDDataset
 from src.losses import BCEDiceLoss
 from src.metrics import SegMetricsAccumulator
 from src.pipeline import build_model, forward_pass, load_checkpoint
+from src.results import append_csv_row, env_info, truncate_csv, write_json
 
 
 def parse_args() -> tuple[TrainConfig, Path | None]:
@@ -152,7 +154,22 @@ def main() -> None:
     # purge_step drops events logged after the last checkpoint of an interrupted run
     writer = SummaryWriter(log_dir=str(run_dir), purge_step=global_step if start_epoch else None)
 
+    # plain-text records for the thesis (see src/results.py)
+    results_dir = RESULTS_DIR / cfg.run_name
+    log_csv = results_dir / "train_log.csv"
+    env = env_info()
+    env["num_parameters"] = sum(p.numel() for p in model.parameters())
+    env["train_patches_per_epoch"] = len(train_ds)
+    env["val_patches"] = len(val_ds)
+    write_json(results_dir / "env.json", env)
+    write_json(results_dir / "config.json", cfg)
+    # drop epochs logged after the last checkpoint of an interrupted run
+    truncate_csv(log_csv, lambda r: int(r["epoch"]) < start_epoch)
+    run_started = time.time()
+
     for epoch in range(start_epoch, cfg.epochs):
+        epoch_started = time.time()
+        train_loss_total, train_batches = 0.0, 0
         model.train()
         for step, (img1, img2, label) in enumerate(train_dl):
             if cfg.max_steps_per_epoch and step >= cfg.max_steps_per_epoch:
@@ -167,9 +184,12 @@ def main() -> None:
             optimizer.step()
 
             writer.add_scalar("train/loss", loss.item(), global_step)
+            train_loss_total += loss.item()
+            train_batches += 1
             global_step += 1
 
-        writer.add_scalar("train/lr", optimizer.param_groups[0]["lr"], epoch)
+        lr_epoch = optimizer.param_groups[0]["lr"]
+        writer.add_scalar("train/lr", lr_epoch, epoch)
         scheduler.step()
 
         model.eval()
@@ -193,8 +213,9 @@ def main() -> None:
         is_best = metrics["f1"] > best_f1
         if is_best:
             best_f1 = metrics["f1"]
+        epoch_seconds = time.time() - epoch_started
         print(
-            f"epoch {epoch}: val_loss={val_loss_total / max(1, val_batches):.4f} "
+            f"epoch {epoch} ({epoch_seconds:.0f}s): val_loss={val_loss_total / max(1, val_batches):.4f} "
             + " ".join(f"{k}={v:.4f}" for k, v in metrics.items())
             + (" *best*" if is_best else "")
         )
@@ -215,7 +236,35 @@ def main() -> None:
             save_atomic(state, ckpt_dir / "best.pt")
         writer.flush()
 
+        append_csv_row(log_csv, {
+            "epoch": epoch,
+            "epoch_seconds": epoch_seconds,
+            "lr": lr_epoch,
+            "train_loss": train_loss_total / max(1, train_batches),
+            "val_loss": val_loss_total / max(1, val_batches),
+            **{f"val_{k}": v for k, v in metrics.items()},
+            "is_best": int(is_best),
+        })
+
     writer.close()
+
+    if log_csv.exists():
+        with log_csv.open(newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        if rows:
+            best = max(rows, key=lambda r: float(r["val_f1"]))
+            write_json(results_dir / "train_summary.json", {
+                "run_name": cfg.run_name,
+                "model": cfg.model,
+                "encoding": cfg.encoding.kind if cfg.model == "snn" else None,
+                "time_steps": cfg.encoding.time_steps if cfg.model == "snn" else None,
+                "epochs_logged": len(rows),
+                "best_epoch": int(best["epoch"]),
+                "best_val_f1": float(best["val_f1"]),
+                "best_val_iou": float(best["val_iou"]),
+                "mean_epoch_seconds": sum(float(r["epoch_seconds"]) for r in rows) / len(rows),
+                "this_session_seconds": time.time() - run_started,
+            })
 
 
 if __name__ == "__main__":

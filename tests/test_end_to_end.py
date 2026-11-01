@@ -16,6 +16,8 @@ from tests.conftest import PATCH_SIZE
 def out_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(train, "CHECKPOINT_DIR", tmp_path / "checkpoints")
     monkeypatch.setattr(train, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(train, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(evaluate, "RESULTS_DIR", tmp_path / "results")
     return tmp_path
 
 
@@ -47,6 +49,20 @@ def test_train_resume_evaluate(model_kind, levir_root, out_dirs, monkeypatch, ca
     out = capsys.readouterr().out
     assert "[test] segmentation metrics" in out
     assert ("spike rates" in out) == (model_kind == "snn")
+
+    # plain-text records for the thesis
+    res = out_dirs / "results"
+    log_rows = (res / "smoke" / "train_log.csv").read_text(encoding="utf-8").strip().splitlines()
+    assert len(log_rows) == 1 + 2, "header + one row per epoch, no duplicates after resume"
+    for name in ("env.json", "config.json", "train_summary.json", "eval_test.json"):
+        assert (res / "smoke" / name).exists(), name
+
+    run_cli(evaluate, monkeypatch, "--checkpoint", last, "--split", "train", "--batch-size", 2,
+            "--seeds", 0, 1, *common)
+    assert "± " in capsys.readouterr().out
+    assert (res / "smoke" / "eval_train.json").exists()
+    summary = (res / "summary.csv").read_text(encoding="utf-8").strip().splitlines()
+    assert len(summary) == 1 + 2 and summary[0].startswith("timestamp,run_name,split")
 
 
 def test_ui_detection_and_selfcheck(levir_root, out_dirs, monkeypatch):

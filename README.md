@@ -56,6 +56,21 @@ python evaluate.py --checkpoint checkpoints/snn_rate/best.pt --split test --per-
 tensorboard --logdir runs
 ```
 
+Every run also writes plain-text records to `results/` (readable without TensorBoard):
+
+| file | content |
+|---|---|
+| `results/<run>/env.json`, `config.json` | GPU, library versions, full configuration |
+| `results/<run>/train_log.csv` | one row per epoch: time, train/val loss, val P/R/F1/IoU |
+| `results/<run>/train_summary.json` | best epoch, best val F1, mean epoch time |
+| `results/<run>/eval_<split>.json` | metrics (mean ± std over `--seeds`), spike rates, AC/MAC counts |
+| `results/summary.csv` | one row per `evaluate.py` call, all runs side by side |
+
+```bash
+python evaluate.py --checkpoint checkpoints/E1_baseline/best.pt --split test --seeds 0 1 2
+python evaluate.py --checkpoint checkpoints/E1_baseline/best.pt --split train   # overfitting check
+```
+
 A checkpoint is saved every epoch (`last.pt`, plus `best.pt` by validation F1). The writes are atomic, so a killed instance never leaves a half-written file. Checkpoints load on both Windows and Linux. `--data-root` points to the dataset on another machine.
 
 ## Layout

@@ -5,6 +5,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 CHECKPOINT_DIR = PROJECT_ROOT / "checkpoints"
 RUNS_DIR = PROJECT_ROOT / "runs"
+RESULTS_DIR = PROJECT_ROOT / "results"
 
 LEVIR_CD_DIR = DATA_DIR / "levir-cd"
 
