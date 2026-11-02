@@ -1,0 +1,12 @@
+{
+  "run_name": "E6_ilif_T1_D4_gn_b8",
+  "model": "snn",
+  "encoding": "direct",
+  "time_steps": 1,
+  "epochs_logged": 30,
+  "best_epoch": 29,
+  "best_val_f1": 0.733279,
+  "best_val_iou": 0.578879,
+  "mean_epoch_seconds": 23.67329,
+  "this_session_seconds": 711.4059000015259
+}

@@ -1,0 +1,12 @@
+{
+  "run_name": "pilot_gn_s10_b8",
+  "model": "snn",
+  "encoding": "rate",
+  "time_steps": 4,
+  "epochs_logged": 15,
+  "best_epoch": 14,
+  "best_val_f1": 0.505041,
+  "best_val_iou": 0.33783,
+  "mean_epoch_seconds": 109.46679999999999,
+  "this_session_seconds": 1643.0366895198822
+}

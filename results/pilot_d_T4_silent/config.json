@@ -1,0 +1,43 @@
+{
+  "model": "snn",
+  "batch_size": 4,
+  "epochs": 3,
+  "lr": 0.001,
+  "min_lr": 1e-05,
+  "change_class_weight": 3.0,
+  "bce_weight": 1.0,
+  "dice_weight": 1.0,
+  "spike_reg": 0.0,
+  "seed": 0,
+  "run_name": "pilot_d_T4_silent",
+  "max_steps_per_epoch": 0,
+  "use_checkpointing": false,
+  "data": {
+    "root": "C:\\projects\\snn-cd\\data\\levir-cd",
+    "patch_size": 128,
+    "crops_per_image": 16,
+    "num_workers": 2
+  },
+  "encoding": {
+    "kind": "difference",
+    "time_steps": 4,
+    "diff_threshold": 0.1,
+    "diff_gain": 1.0,
+    "diff_reduce": "max"
+  },
+  "model_cfg": {
+    "channels": [
+      16,
+      32,
+      64,
+      128
+    ],
+    "bottleneck": 256,
+    "beta": 0.9,
+    "lif_threshold": 1.0,
+    "bias": false,
+    "use_bn": false,
+    "fusion_mode": "absdiff",
+    "upsample": "nearest"
+  }
+}

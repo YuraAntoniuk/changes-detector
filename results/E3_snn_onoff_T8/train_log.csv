@@ -1,0 +1,2 @@
+epoch,epoch_seconds,lr,train_loss,val_loss,val_precision,val_recall,val_f1,val_iou,val_overall_accuracy,is_best
+0,249.106,0.001,1.37175,1.32156,0,0,0,0,0.958034,1

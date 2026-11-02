@@ -1,0 +1,12 @@
+{
+  "run_name": "pilot_bnt_slope10",
+  "model": "snn",
+  "encoding": "rate",
+  "time_steps": 4,
+  "epochs_logged": 3,
+  "best_epoch": 2,
+  "best_val_f1": 0.376106,
+  "best_val_iou": 0.231607,
+  "mean_epoch_seconds": 188.984,
+  "this_session_seconds": 567.2083814144135
+}

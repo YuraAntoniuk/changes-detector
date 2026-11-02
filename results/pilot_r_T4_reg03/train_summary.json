@@ -1,0 +1,12 @@
+{
+  "run_name": "pilot_r_T4_reg03",
+  "model": "snn",
+  "encoding": "rate",
+  "time_steps": 4,
+  "epochs_logged": 3,
+  "best_epoch": 2,
+  "best_val_f1": 0.000488366,
+  "best_val_iou": 0.000244243,
+  "mean_epoch_seconds": 213.091,
+  "this_session_seconds": 639.4134156703949
+}

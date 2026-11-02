@@ -1,0 +1,12 @@
+{
+  "run_name": "pilot_sp_T2_D4_bn",
+  "model": "snn",
+  "encoding": "multilevel",
+  "time_steps": 2,
+  "epochs_logged": 15,
+  "best_epoch": 14,
+  "best_val_f1": 0.691337,
+  "best_val_iou": 0.528277,
+  "mean_epoch_seconds": 42.243073333333335,
+  "this_session_seconds": 634.529590845108
+}

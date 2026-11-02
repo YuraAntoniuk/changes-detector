@@ -1,0 +1,12 @@
+{
+  "run_name": "E6_spiking_T2_D4_gn",
+  "model": "snn",
+  "encoding": "multilevel",
+  "time_steps": 2,
+  "epochs_logged": 30,
+  "best_epoch": 29,
+  "best_val_f1": 0.733767,
+  "best_val_iou": 0.579489,
+  "mean_epoch_seconds": 48.75610666666667,
+  "this_session_seconds": 1464.4705522060394
+}

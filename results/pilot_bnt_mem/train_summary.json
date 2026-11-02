@@ -1,0 +1,12 @@
+{
+  "run_name": "pilot_bnt_mem",
+  "model": "snn",
+  "encoding": "rate",
+  "time_steps": 4,
+  "epochs_logged": 3,
+  "best_epoch": 2,
+  "best_val_f1": 0.279852,
+  "best_val_iou": 0.162691,
+  "mean_epoch_seconds": 183.3373333333333,
+  "this_session_seconds": 550.2629132270813
+}

@@ -1,0 +1,12 @@
+{
+  "run_name": "pilot_ilif_T2_D4",
+  "model": "snn",
+  "encoding": "direct",
+  "time_steps": 2,
+  "epochs_logged": 15,
+  "best_epoch": 14,
+  "best_val_f1": 0.701638,
+  "best_val_iou": 0.540403,
+  "mean_epoch_seconds": 42.65548666666667,
+  "this_session_seconds": 640.5819234848022
+}

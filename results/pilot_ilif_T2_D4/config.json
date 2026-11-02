@@ -1,0 +1,50 @@
+{
+  "model": "snn",
+  "batch_size": 8,
+  "epochs": 15,
+  "lr": 0.001,
+  "min_lr": 1e-05,
+  "change_class_weight": 3.0,
+  "bce_weight": 1.0,
+  "dice_weight": 1.0,
+  "spike_reg": 0.0,
+  "seed": 0,
+  "run_name": "pilot_ilif_T2_D4",
+  "max_steps_per_epoch": 0,
+  "use_checkpointing": false,
+  "data": {
+    "root": "C:\\projects\\snn-cd\\data\\levir-cd",
+    "patch_size": 128,
+    "crops_per_image": 16,
+    "num_workers": 4
+  },
+  "encoding": {
+    "kind": "direct",
+    "time_steps": 2,
+    "diff_threshold": 0.1,
+    "diff_gain": 1.0,
+    "diff_reduce": "max"
+  },
+  "model_cfg": {
+    "channels": [
+      16,
+      32,
+      64,
+      128
+    ],
+    "bottleneck": 256,
+    "beta": 0.25,
+    "lif_threshold": 1.0,
+    "bias": true,
+    "use_bn": true,
+    "neuron": "ilif",
+    "spike_levels": 4,
+    "norm": "group",
+    "bn_per_step": true,
+    "spike_slope": 25.0,
+    "bn_scale_threshold": false,
+    "readout": "spike",
+    "fusion_mode": "absdiff",
+    "upsample": "nearest"
+  }
+}

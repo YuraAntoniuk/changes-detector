@@ -1,0 +1,140 @@
+{
+  "checkpoint": "checkpoints/pilot_bnt_slope10/best.pt",
+  "checkpoint_epoch": 2,
+  "split": "val",
+  "model": "snn",
+  "encoding": "rate",
+  "time_steps": 4,
+  "patch_size": 128,
+  "num_parameters": 986273,
+  "dense_macs_per_pass": 618397696.0,
+  "seeds": [
+    0
+  ],
+  "mean": {
+    "precision": 0.35072864158154243,
+    "precision_std": 0.0,
+    "recall": 0.40966910819566743,
+    "recall_std": 0.0,
+    "f1": 0.3779145531872324,
+    "f1_std": 0.0,
+    "iou": 0.23298067315606577,
+    "iou_std": 0.0,
+    "overall_accuracy": 0.9434003531932829,
+    "overall_accuracy_std": 0.0,
+    "ac_per_sample": 331203679.2687988,
+    "ac_per_sample_std": 0.0,
+    "mac_per_sample": 0.0,
+    "mac_per_sample_std": 0.0,
+    "energy_ratio_vs_ann": 0.10478810040220282,
+    "energy_ratio_vs_ann_std": 0.0,
+    "spike_rate_overall": 0.08090103632244079,
+    "spike_rate_overall_std": 0.0,
+    "rate_changed": 0.10338118852739629,
+    "rate_unchanged": 0.07980525715259752,
+    "neuron_updates_per_sample": 6029312.0
+  },
+  "per_seed": [
+    {
+      "seed": 0,
+      "num_samples": 4096,
+      "metrics": {
+        "precision": 0.35072864158154243,
+        "recall": 0.40966910819566743,
+        "f1": 0.3779145531872324,
+        "iou": 0.23298067315606577,
+        "overall_accuracy": 0.9434003531932829
+      },
+      "spike_rates": {
+        "encoder_stages.0.block": 0.04891995037905872,
+        "encoder_stages.1.block": 0.05580604332499206,
+        "encoder_stages.2.block": 0.08866614103317261,
+        "encoder_stages.3.block": 0.10096345189958811,
+        "bottleneck_block": 0.10499760881066322,
+        "decoder_stages.0.block": 0.09197741560637951,
+        "decoder_stages.1.block": 0.07613106444478035,
+        "decoder_stages.2.block": 0.11194897489622235,
+        "decoder_stages.3.block": 0.1423319496680051,
+        "overall": 0.08090103632244079
+      },
+      "spike_regions": {
+        "rate_changed": 0.10338118852739629,
+        "rate_unchanged": 0.07980525715259752,
+        "neuron_updates_per_sample": 6029312.0
+      },
+      "efficiency": {
+        "per_layer": {
+          "encoder_stages.0.block.conv": {
+            "ac": 20313162.73828125,
+            "mac": 0.0,
+            "dense_macs": 56623104.0
+          },
+          "encoder_stages.1.block.conv": {
+            "ac": 22013217.84375,
+            "mac": 0.0,
+            "dense_macs": 150994944.0
+          },
+          "encoder_stages.2.block.conv": {
+            "ac": 23615337.375,
+            "mac": 0.0,
+            "dense_macs": 150994944.0
+          },
+          "encoder_stages.3.block.conv": {
+            "ac": 31850314.59375,
+            "mac": 0.0,
+            "dense_macs": 150994944.0
+          },
+          "bottleneck_block.conv": {
+            "ac": 35294700.9375,
+            "mac": 0.0,
+            "dense_macs": 150994944.0
+          },
+          "decoder_stages.0.block.conv": {
+            "ac": 67628107.96875,
+            "mac": 0.0,
+            "dense_macs": 452984832.0
+          },
+          "decoder_stages.1.block.conv": {
+            "ac": 48925875.375,
+            "mac": 0.0,
+            "dense_macs": 452984832.0
+          },
+          "decoder_stages.2.block.conv": {
+            "ac": 36879390.2109375,
+            "mac": 0.0,
+            "dense_macs": 452984832.0
+          },
+          "decoder_stages.3.block.conv": {
+            "ac": 44534326.359375,
+            "mac": 0.0,
+            "dense_macs": 452984832.0
+          },
+          "head": {
+            "ac": 149245.86645507812,
+            "mac": 0.0,
+            "dense_macs": 1048576.0
+          }
+        },
+        "ac_per_sample": 331203679.2687988,
+        "mac_per_sample": 0.0,
+        "dense_macs_per_pass": 618397696.0,
+        "energy_j_per_sample": 0.0002980833113419189,
+        "ann_equivalent_energy_j": 0.0028446294015999998,
+        "energy_ratio_vs_ann": 0.10478810040220282
+      }
+    }
+  ],
+  "env": {
+    "timestamp": "2026-11-01 18:17:43",
+    "os": "Windows-11-10.0.26200-SP0",
+    "cpu": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+    "cpu_count": 22,
+    "python": "3.12.12",
+    "torch": "2.14.1+cu132",
+    "cuda_available": true,
+    "cuda_version": "13.2",
+    "snntorch": "1.0.0",
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "gpu_memory_gb": 6.0
+  }
+}

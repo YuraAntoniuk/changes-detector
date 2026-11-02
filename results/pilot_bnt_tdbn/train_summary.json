@@ -1,0 +1,12 @@
+{
+  "run_name": "pilot_bnt_tdbn",
+  "model": "snn",
+  "encoding": "rate",
+  "time_steps": 4,
+  "epochs_logged": 3,
+  "best_epoch": 2,
+  "best_val_f1": 0.338545,
+  "best_val_iou": 0.203764,
+  "mean_epoch_seconds": 188.76733333333334,
+  "this_session_seconds": 566.5395705699921
+}

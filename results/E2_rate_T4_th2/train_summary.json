@@ -1,0 +1,12 @@
+{
+  "run_name": "E2_rate_T4_th2",
+  "model": "snn",
+  "encoding": "rate",
+  "time_steps": 4,
+  "epochs_logged": 30,
+  "best_epoch": 22,
+  "best_val_f1": 0.21327,
+  "best_val_iou": 0.119364,
+  "mean_epoch_seconds": 185.14219999999997,
+  "this_session_seconds": 5555.325576305389
+}
