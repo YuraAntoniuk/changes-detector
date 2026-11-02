@@ -106,6 +106,8 @@ class SpikingConvBlock(nn.Module):
         # differentiable spike rate for the regularizer, see spike_rate_penalty
         self.track_rate = False
         self.rate_sum, self.rate_steps = 0.0, 0
+        # integer inputs arrive as real binary spikes over virtual steps, see _binary_current
+        self.binary_inference = False
         # float64: at float32 small increments vanish once the totals reach ~1e9
         self.register_buffer("spike_count", torch.zeros((), dtype=torch.float64))
         self.register_buffer("neuron_count", torch.zeros((), dtype=torch.float64))
@@ -113,8 +115,18 @@ class SpikingConvBlock(nn.Module):
     def init_mem(self) -> torch.Tensor:
         return self.lif.init_leaky()
 
+    def _binary_current(self, x: torch.Tensor) -> torch.Tensor:
+        """Integer spike counts unrolled into 0/1 frames, one conv per virtual
+        step (SpikeYOLO, eqs. 12-15). The bias applies once, as in one real step."""
+        levels = self.lif.levels
+        cur = sum(self.conv((x >= d).float()) for d in range(1, levels + 1))
+        if self.conv.bias is not None:
+            cur = cur - (levels - 1) * self.conv.bias.view(1, -1, 1, 1)
+        return cur
+
     def forward(self, x: torch.Tensor, mem: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        cur = self.bn(self.conv(x))
+        cur = self._binary_current(x) if self.binary_inference else self.conv(x)
+        cur = self.bn(cur)
         spk, mem = self.lif(cur, mem)
         if self.track_rate and self.training:
             self.rate_sum = self.rate_sum + spk.mean()

@@ -29,6 +29,15 @@ def rate_encode_pair(
     return (u < img_t1).float(), (u < img_t2).float()
 
 
+def multilevel_encode_pair(
+    img_t1: torch.Tensor, img_t2: torch.Tensor, time_steps: int, levels: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Integer spike counts in {0..levels}: floor(x * levels + u), so the mean over
+    time is unbiased in x. The noise u is shared across dates as in rate_encode_pair."""
+    u = torch.rand((time_steps, *img_t1.shape), device=img_t1.device)
+    return (img_t1 * levels + u).floor(), (img_t2 * levels + u).floor()
+
+
 def difference_encode(
     img_t1: torch.Tensor,
     img_t2: torch.Tensor,
@@ -87,6 +96,8 @@ def encode_batch(
     """
     if cfg.kind == "rate":
         return rate_encode_pair(img_t1, img_t2, cfg.time_steps)
+    if cfg.kind == "multilevel":
+        return multilevel_encode_pair(img_t1, img_t2, cfg.time_steps, cfg.levels)
     if cfg.kind == "direct":
         return tuple(img.unsqueeze(0).expand(cfg.time_steps, *img.shape) for img in (img_t1, img_t2))
     if cfg.kind == "difference":

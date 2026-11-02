@@ -26,9 +26,10 @@ class DataConfig:
 
 @dataclass
 class EncodingConfig:
-    # "rate" | "difference" | "direct" (raw pixels each step: first conv costs MACs) | "spectral" (spectral needs multispectral bands, not available for LEVIR-CD)
+    # "rate" | "multilevel" | "difference" | "direct" (raw pixels each step: first conv costs MACs) | "spectral" (spectral needs multispectral bands, not available for LEVIR-CD)
     kind: str = "rate"
     time_steps: int = 8
+    levels: int = 4  # largest input spike count per step, used by "multilevel" encoding
     # threshold on normalized (0-1) absolute pixel difference, used by "difference" encoding
     diff_threshold: float = 0.1
     diff_gain: float = 1.0  # gamma of the ON/OFF spike probability

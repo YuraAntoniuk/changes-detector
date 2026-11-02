@@ -21,7 +21,7 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     defaults = TrainConfig()
     p = argparse.ArgumentParser()
     p.add_argument("--model", choices=["baseline", "snn"], default=defaults.model)
-    p.add_argument("--encoding", choices=["rate", "difference", "direct", "spectral"], default=defaults.encoding.kind)
+    p.add_argument("--encoding", choices=["rate", "multilevel", "difference", "direct", "spectral"], default=defaults.encoding.kind)
     p.add_argument("--time-steps", type=int, default=defaults.encoding.time_steps)
     p.add_argument("--diff-threshold", type=float, default=defaults.encoding.diff_threshold)
     p.add_argument("--diff-gain", type=float, default=defaults.encoding.diff_gain)
@@ -90,6 +90,7 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     cfg.model_cfg.use_bn = not args.no_bn
     cfg.model_cfg.neuron = args.neuron
     cfg.model_cfg.spike_levels = args.spike_levels
+    cfg.encoding.levels = args.spike_levels
     cfg.model_cfg.norm = args.norm
     cfg.model_cfg.bn_per_step = args.bn_per_step
     cfg.model_cfg.spike_slope = args.spike_slope

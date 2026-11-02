@@ -25,6 +25,10 @@ def parse_args():
         help="evaluate once per seed (spike encoding is random) and report mean/std; e.g. --seeds 0 1 2",
     )
     p.add_argument("--per-layer", action="store_true", help="print per-layer operation counts")
+    p.add_argument(
+        "--binary-inference", action="store_true",
+        help="integer-spike models: run real 0/1 spikes over virtual steps instead of integers",
+    )
     return p.parse_args()
 
 
@@ -51,6 +55,8 @@ def evaluate_once(model, dl, cfg: TrainConfig, device, seed: int) -> dict:
         regions.remove()
 
     time_steps = cfg.encoding.time_steps if is_snn else 1
+    if any(getattr(m, "binary_inference", False) for m in model.modules()):
+        time_steps *= cfg.model_cfg.spike_levels  # each conv ran once per virtual step
     return {
         "seed": seed,
         "num_samples": num_samples,
@@ -77,6 +83,10 @@ def main() -> None:
     model = build_model(cfg).to(device)
     model.load_state_dict(ckpt["model_state"])
     model.eval()
+    if args.binary_inference:
+        for m in model.modules():
+            if isinstance(m, SpikingConvBlock):
+                m.binary_inference = True
     is_snn = hasattr(model, "spike_rate_report")
     time_steps = cfg.encoding.time_steps if is_snn else 1
 
@@ -110,6 +120,7 @@ def main() -> None:
 
     # ---- plain-text records (see src/results.py) ----
     run_name = cfg.run_name or "unnamed"
+    split_label = f"{args.split}_binary" if args.binary_inference else args.split
     agg = {}
     for k in ("precision", "recall", "f1", "iou", "overall_accuracy"):
         agg[k], agg[f"{k}_std"] = mean_std([r["metrics"][k] for r in runs])
@@ -122,7 +133,7 @@ def main() -> None:
         for k in ("rate_changed", "rate_unchanged", "neuron_updates_per_sample"):
             agg[k] = mean_std([r["spike_regions"][k] for r in runs])[0]
 
-    write_json(RESULTS_DIR / run_name / f"eval_{args.split}.json", {
+    write_json(RESULTS_DIR / run_name / f"eval_{split_label}.json", {
         "checkpoint": str(args.checkpoint),
         "checkpoint_epoch": ckpt.get("epoch"),
         "split": args.split,
@@ -140,7 +151,7 @@ def main() -> None:
     append_csv_row(RESULTS_DIR / "summary.csv", {
         "timestamp": env_info()["timestamp"],
         "run_name": run_name,
-        "split": args.split,
+        "split": split_label,
         "model": cfg.model,
         "encoding": cfg.encoding.kind if is_snn else "",
         "time_steps": time_steps,
@@ -162,7 +173,7 @@ def main() -> None:
         "energy_ratio_vs_ann": agg["energy_ratio_vs_ann"] if is_snn else "",
         "num_parameters": sum(t.numel() for t in model.parameters()),
     })
-    print(f"saved: {RESULTS_DIR / run_name / f'eval_{args.split}.json'} and {RESULTS_DIR / 'summary.csv'}")
+    print(f"saved: {RESULTS_DIR / run_name / f'eval_{split_label}.json'} and {RESULTS_DIR / 'summary.csv'}")
 
 
 if __name__ == "__main__":

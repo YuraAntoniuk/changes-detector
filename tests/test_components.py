@@ -160,6 +160,46 @@ def test_integer_snn_on_direct_input_costs_macs_only_in_the_first_conv(time_step
     assert sum(s["ac"] for s in rest.values()) > 0
 
 
+def test_multilevel_encoding_is_unbiased_integer_and_shares_noise():
+    cfg = TrainConfig().encoding
+    cfg.kind = "multilevel"
+    cfg.time_steps = 400
+    cfg.levels = 4
+    img = torch.tensor([0.0, 0.3, 1.0]).view(1, 3, 1, 1).expand(1, 3, 8, 8)
+    s1, s2 = encode_batch(img, img.clone(), cfg)
+    assert torch.equal(s1, s2)
+    assert set(s1.unique().tolist()) <= {0.0, 1.0, 2.0, 3.0, 4.0}
+    means = s1.mean(dim=(0, 1, 3, 4))
+    assert means[0] == 0 and means[2] == 4 and abs(means[1] - 1.2) < 0.05
+
+
+@pytest.mark.parametrize("norm", ["group", "batch"])
+def test_real_binary_spikes_reproduce_the_integer_network(norm):
+    cfg = TrainConfig()
+    cfg.encoding.kind = "multilevel"
+    cfg.encoding.time_steps = 2
+    cfg.model_cfg.neuron = "ilif"
+    cfg.model_cfg.norm = norm
+    cfg.model_cfg.bn_per_step = True
+    model = build_model(cfg).eval()
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    outs = []
+    for binary in (False, True):
+        for m in model.modules():
+            if hasattr(m, "binary_inference"):
+                m.binary_inference = binary
+        torch.manual_seed(0)
+        with torch.no_grad():
+            outs.append(forward_pass(model, img1, img2, cfg))
+    assert torch.allclose(outs[0], outs[1], atol=1e-4)
+    # every conv input of the spiking blocks is now 0/1
+    ops = OpCounter(model)
+    with torch.no_grad():
+        forward_pass(model, img1, img2, cfg)
+    ops.remove()
+    assert all(s["mac"] == 0 for s in ops.stats.values())
+
+
 def test_op_counter_counts_integer_k_as_k_accumulates():
     conv = nn.Conv2d(1, 4, 3, padding=1)
     ops = OpCounter(conv)
