@@ -102,7 +102,7 @@ class OpCounter:
     Every Conv2d / ConvTranspose2d input element fans out to
     `dense_macs / input_numel` synapses. Per element:
       * 0          -> no operation (event-driven hardware skips it)
-      * 1 (spike)  -> one accumulate (AC) per synapse
+      * integer k  -> k accumulates (AC) per synapse: k binary spikes
       * other real -> one multiply-accumulate (MAC) per synapse
 
     This keeps the estimate honest for layers whose input is not binary:
@@ -124,11 +124,12 @@ class OpCounter:
             x = inp[0]
             dense = _dense_macs(m, x, out)
             fanout = dense / x.numel()
-            ones = (x == 1).sum().item()
-            nonzero = (x != 0).sum().item()
+            is_int = x == x.round()
+            spikes = x[is_int].abs().sum().item()
+            reals = (~is_int).sum().item()
             s = self.stats.setdefault(name, {"ac": 0.0, "mac": 0.0, "dense_macs": 0.0})
-            s["ac"] += ones * fanout
-            s["mac"] += (nonzero - ones) * fanout
+            s["ac"] += spikes * fanout
+            s["mac"] += reals * fanout
             s["dense_macs"] += dense
 
         return hook

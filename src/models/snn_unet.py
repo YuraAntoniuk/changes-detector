@@ -57,6 +57,8 @@ class SiameseSpikingUNet(nn.Module):
         bn_scale_threshold: bool = False,
         readout: str = "spike",
         norm: str = "batch",
+        neuron: str = "lif",
+        spike_levels: int = 4,
         fusion_mode: str = "absdiff",
         upsample: str = "nearest",
         use_checkpointing: bool = False,
@@ -67,6 +69,7 @@ class SiameseSpikingUNet(nn.Module):
         block_factory = lambda i, o: SpikingConvBlock(
             i, o, beta=beta, use_bn=use_bn, threshold=lif_threshold, bias=bias, bn_steps=bn_steps,
             spike_slope=spike_slope, bn_scale_threshold=bn_scale_threshold, norm=norm,
+            neuron=neuron, spike_levels=spike_levels,
         )
         self.encoder_stages, self.bottleneck_block = build_encoder(
             in_ch, channels, bottleneck, block_factory, spiking=True
@@ -150,6 +153,8 @@ class SpikingUNet(nn.Module):
         bn_scale_threshold: bool = False,
         readout: str = "spike",
         norm: str = "batch",
+        neuron: str = "lif",
+        spike_levels: int = 4,
         upsample: str = "nearest",
         use_checkpointing: bool = False,
     ):
@@ -159,6 +164,7 @@ class SpikingUNet(nn.Module):
         block_factory = lambda i, o: SpikingConvBlock(
             i, o, beta=beta, use_bn=use_bn, threshold=lif_threshold, bias=bias, bn_steps=bn_steps,
             spike_slope=spike_slope, bn_scale_threshold=bn_scale_threshold, norm=norm,
+            neuron=neuron, spike_levels=spike_levels,
         )
         self.encoder_stages, self.bottleneck_block = build_encoder(
             in_ch, channels, bottleneck, block_factory, spiking=True

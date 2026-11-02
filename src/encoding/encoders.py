@@ -87,6 +87,8 @@ def encode_batch(
     """
     if cfg.kind == "rate":
         return rate_encode_pair(img_t1, img_t2, cfg.time_steps)
+    if cfg.kind == "direct":
+        return tuple(img.unsqueeze(0).expand(cfg.time_steps, *img.shape) for img in (img_t1, img_t2))
     if cfg.kind == "difference":
         return difference_encode(
             img_t1, img_t2, cfg.time_steps, cfg.diff_threshold, cfg.diff_gain, cfg.diff_reduce

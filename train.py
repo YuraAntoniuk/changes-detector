@@ -21,7 +21,7 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     defaults = TrainConfig()
     p = argparse.ArgumentParser()
     p.add_argument("--model", choices=["baseline", "snn"], default=defaults.model)
-    p.add_argument("--encoding", choices=["rate", "difference", "spectral"], default=defaults.encoding.kind)
+    p.add_argument("--encoding", choices=["rate", "difference", "direct", "spectral"], default=defaults.encoding.kind)
     p.add_argument("--time-steps", type=int, default=defaults.encoding.time_steps)
     p.add_argument("--diff-threshold", type=float, default=defaults.encoding.diff_threshold)
     p.add_argument("--diff-gain", type=float, default=defaults.encoding.diff_gain)
@@ -30,6 +30,8 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     p.add_argument("--lif-threshold", type=float, default=defaults.model_cfg.lif_threshold)
     p.add_argument("--no-bias", action="store_true", help="spiking convs without bias")
     p.add_argument("--no-bn", action="store_true", help="spiking blocks without BatchNorm")
+    p.add_argument("--neuron", choices=["lif", "ilif"], default=defaults.model_cfg.neuron)
+    p.add_argument("--spike-levels", type=int, default=defaults.model_cfg.spike_levels, help="D of the ilif neuron")
     p.add_argument("--norm", choices=["batch", "group"], default=defaults.model_cfg.norm)
     p.add_argument("--bn-per-step", action="store_true", help="separate norm for each time step")
     p.add_argument("--spike-slope", type=float, default=defaults.model_cfg.spike_slope, help="surrogate gradient slope")
@@ -86,6 +88,8 @@ def parse_args() -> tuple[TrainConfig, Path | None]:
     cfg.model_cfg.lif_threshold = args.lif_threshold
     cfg.model_cfg.bias = not args.no_bias
     cfg.model_cfg.use_bn = not args.no_bn
+    cfg.model_cfg.neuron = args.neuron
+    cfg.model_cfg.spike_levels = args.spike_levels
     cfg.model_cfg.norm = args.norm
     cfg.model_cfg.bn_per_step = args.bn_per_step
     cfg.model_cfg.spike_slope = args.spike_slope

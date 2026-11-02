@@ -7,7 +7,7 @@ from src.data.dataset import LEVIRCDDataset
 from src.encoding.encoders import difference_encode, encode_batch, rate_encode
 from src.losses import BCEDiceLoss
 from src.metrics import OpCounter, RegionSpikeCounter, SegMetricsAccumulator
-from src.models.blocks import PerStepNorm
+from src.models.blocks import IntegerLIF, PerStepNorm
 from src.pipeline import build_model, enable_spike_tracking, forward_pass, spike_rate_penalty
 from tests.conftest import IMAGE_SIZE, PATCH_SIZE
 
@@ -125,6 +125,50 @@ def test_group_norm_gives_identical_output_in_train_and_eval(encoding):
         with torch.no_grad():
             outs.append(forward_pass(model, img1, img2, cfg))
     assert torch.equal(outs[0], outs[1])
+
+
+def test_integer_lif_rounds_clips_and_passes_gradient_inside_the_window():
+    lif = IntegerLIF(beta=0.5, levels=4)
+    cur = torch.tensor([-1.0, 0.4, 1.6, 9.0], requires_grad=True)
+    spk, mem = lif(cur, lif.init_leaky())
+    assert spk.tolist() == [0, 0, 2, 4]
+    assert mem.detach().tolist() == pytest.approx([-1.0, 0.4, -0.4, 5.0])
+    spk.sum().backward()
+    assert cur.grad.tolist() == [0, 1, 1, 0]
+
+
+@pytest.mark.parametrize("time_steps", [1, 2])
+def test_integer_snn_on_direct_input_costs_macs_only_in_the_first_conv(time_steps):
+    cfg = TrainConfig()
+    cfg.encoding.kind = "direct"
+    cfg.encoding.time_steps = time_steps
+    cfg.model_cfg.neuron = "ilif"
+    cfg.model_cfg.norm = "group"
+    cfg.model_cfg.bn_per_step = True
+    model = build_model(cfg)
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    forward_pass(model, img1, img2, cfg).sum().backward()
+    assert all(p.grad is not None for p in model.parameters())
+    model.eval()
+    ops = OpCounter(model)
+    with torch.no_grad():
+        forward_pass(model, img1, img2, cfg)
+    ops.remove()
+    assert ops.stats["encoder_stages.0.block.conv"]["mac"] > 0
+    rest = {k: s for k, s in ops.stats.items() if k != "encoder_stages.0.block.conv"}
+    assert all(s["mac"] == 0 for s in rest.values())
+    assert sum(s["ac"] for s in rest.values()) > 0
+
+
+def test_op_counter_counts_integer_k_as_k_accumulates():
+    conv = nn.Conv2d(1, 4, 3, padding=1)
+    ops = OpCounter(conv)
+    x = torch.zeros(1, 1, 4, 4)
+    x[0, 0, 0, 0] = 3.0
+    conv(x)
+    ops.remove()
+    assert ops.stats[""]["ac"] == 3 * 4 * 9
+    assert ops.stats[""]["mac"] == 0
 
 
 def test_bn_per_step_off_keeps_checkpoint_layout():

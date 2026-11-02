@@ -26,7 +26,7 @@ class DataConfig:
 
 @dataclass
 class EncodingConfig:
-    # "rate" | "difference" | "spectral" (spectral needs multispectral bands, not available for LEVIR-CD)
+    # "rate" | "difference" | "direct" (raw pixels each step: first conv costs MACs) | "spectral" (spectral needs multispectral bands, not available for LEVIR-CD)
     kind: str = "rate"
     time_steps: int = 8
     # threshold on normalized (0-1) absolute pixel difference, used by "difference" encoding
@@ -44,6 +44,8 @@ class ModelConfig:
     # bias=False and use_bn=False let a neuron with no input spikes stay silent (SNN models only)
     bias: bool = True
     use_bn: bool = True
+    neuron: str = "lif"  # "lif" (binary spikes) | "ilif" (integer spikes, see IntegerLIF) (SNN models only)
+    spike_levels: int = 4  # D, the largest integer an "ilif" neuron emits
     norm: str = "batch"  # "batch" | "group": group needs no batch statistics at eval (SNN models only)
     bn_per_step: bool = False  # separate norm for each time step, see PerStepNorm (SNN models only)
     spike_slope: float = 25.0  # fast-sigmoid surrogate slope; lower: wider gradient (SNN models only)

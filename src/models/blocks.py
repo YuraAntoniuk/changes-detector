@@ -41,6 +41,29 @@ class PerStepNorm(nn.Module):
         return self.norms[self.step](x)
 
 
+class IntegerLIF(nn.Module):
+    """I-LIF (Luo et al. 2024, SpikeYOLO): emits clip(round(mem), 0, levels).
+
+    An output of k stands for k binary spikes over `levels` virtual time steps
+    at inference, so it costs k accumulates per synapse (see OpCounter). The
+    clamp alone carries the gradient: a rectangular window over [0, levels].
+    """
+
+    def __init__(self, beta: float, levels: int):
+        super().__init__()
+        self.beta = beta
+        self.levels = levels
+
+    def init_leaky(self) -> torch.Tensor:
+        return torch.zeros(())
+
+    def forward(self, cur: torch.Tensor, mem: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        mem = self.beta * mem + cur
+        clipped = mem.clamp(0, self.levels)
+        spk = clipped + (clipped.round() - clipped).detach()
+        return spk, mem - spk.detach()
+
+
 class SpikingConvBlock(nn.Module):
     def __init__(
         self,
@@ -55,6 +78,8 @@ class SpikingConvBlock(nn.Module):
         spike_slope: float = 25.0,
         bn_scale_threshold: bool = False,
         norm: str = "batch",
+        neuron: str = "lif",
+        spike_levels: int = 4,
     ):
         super().__init__()
         self.conv = nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=bias)
@@ -69,12 +94,15 @@ class SpikingConvBlock(nn.Module):
             for m in self.bn.modules():
                 if isinstance(m, nn.BatchNorm2d):
                     nn.init.constant_(m.weight, threshold)
-        self.lif = snn.Leaky(
-            beta=beta,
-            threshold=threshold,
-            spike_grad=spike_grad or surrogate.fast_sigmoid(slope=spike_slope),
-            init_hidden=False,
-        )
+        if neuron == "ilif":
+            self.lif = IntegerLIF(beta, spike_levels)
+        else:
+            self.lif = snn.Leaky(
+                beta=beta,
+                threshold=threshold,
+                spike_grad=spike_grad or surrogate.fast_sigmoid(slope=spike_slope),
+                init_hidden=False,
+            )
         # differentiable spike rate for the regularizer, see spike_rate_penalty
         self.track_rate = False
         self.rate_sum, self.rate_steps = 0.0, 0
