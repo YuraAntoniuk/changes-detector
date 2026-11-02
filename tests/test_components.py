@@ -7,7 +7,7 @@ from src.data.dataset import LEVIRCDDataset
 from src.encoding.encoders import difference_encode, encode_batch, rate_encode
 from src.losses import BCEDiceLoss
 from src.metrics import OpCounter, RegionSpikeCounter, SegMetricsAccumulator
-from src.models.blocks import PerStepBatchNorm
+from src.models.blocks import PerStepNorm
 from src.pipeline import build_model, enable_spike_tracking, forward_pass, spike_rate_penalty
 from tests.conftest import IMAGE_SIZE, PATCH_SIZE
 
@@ -88,7 +88,7 @@ def test_per_step_batchnorm_gives_each_time_step_its_own_statistics(encoding):
     model = build_model(cfg)
     img1, img2 = torch.rand(2, 2, 3, 32, 32)
     forward_pass(model, img1, img2, cfg).sum().backward()
-    per_step = [m for m in model.modules() if isinstance(m, PerStepBatchNorm)]
+    per_step = [m for m in model.modules() if isinstance(m, PerStepNorm)]
     assert per_step and all(len(m.norms) == 3 for m in per_step)
     for m in per_step:
         assert all(n.num_batches_tracked > 0 and n.weight.grad is not None for n in m.norms)
@@ -106,6 +106,25 @@ def test_per_step_batchnorm_survives_gradient_checkpointing():
     img1, img2 = torch.rand(2, 2, 3, 32, 32)
     forward_pass(model, img1, img2, cfg).sum().backward()
     assert all(p.grad is not None for p in model.parameters())
+
+
+@pytest.mark.parametrize("encoding", ["rate", "difference"])
+def test_group_norm_gives_identical_output_in_train_and_eval(encoding):
+    cfg = TrainConfig()
+    cfg.encoding.kind = encoding
+    cfg.encoding.time_steps = 3
+    cfg.model_cfg.norm = "group"
+    cfg.model_cfg.bn_per_step = True
+    model = build_model(cfg)
+    assert not any(isinstance(m, nn.BatchNorm2d) for m in model.modules())
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    outs = []
+    for train in (True, False):
+        model.train(train)
+        torch.manual_seed(0)
+        with torch.no_grad():
+            outs.append(forward_pass(model, img1, img2, cfg))
+    assert torch.equal(outs[0], outs[1])
 
 
 def test_bn_per_step_off_keeps_checkpoint_layout():

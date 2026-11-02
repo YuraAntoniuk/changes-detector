@@ -44,7 +44,8 @@ class ModelConfig:
     # bias=False and use_bn=False let a neuron with no input spikes stay silent (SNN models only)
     bias: bool = True
     use_bn: bool = True
-    bn_per_step: bool = False  # separate BatchNorm for each time step, see PerStepBatchNorm (SNN models only)
+    norm: str = "batch"  # "batch" | "group": group needs no batch statistics at eval (SNN models only)
+    bn_per_step: bool = False  # separate norm for each time step, see PerStepNorm (SNN models only)
     spike_slope: float = 25.0  # fast-sigmoid surrogate slope; lower: wider gradient (SNN models only)
     bn_scale_threshold: bool = False  # tdBN: BatchNorm weight starts at the LIF threshold (SNN models only)
     # head input: "spike" keeps the whole model on accumulates; "membrane" reads

@@ -17,15 +17,24 @@ class ConvBlock(nn.Module):
         return self.act(self.bn(self.conv(x)))
 
 
-class PerStepBatchNorm(nn.Module):
-    """One BatchNorm per time step (BNTT, Kim & Panda 2021): layer activity
-    grows over the first steps as membranes charge, so statistics shared across
-    T fit no single step. The owning model sets `step` before each time step.
+def _make_norm(kind: str, num_features: int) -> nn.Module:
+    if kind == "batch":
+        return nn.BatchNorm2d(num_features)
+    if kind == "group":
+        # per-sample statistics: train and eval modes compute the same function
+        return nn.GroupNorm(8, num_features)
+    raise ValueError(f"unknown norm {kind!r}")
+
+
+class PerStepNorm(nn.Module):
+    """One norm per time step (BNTT, Kim & Panda 2021): layer activity grows
+    over the first steps as membranes charge, so statistics shared across T fit
+    no single step. The owning model sets `step` before each time step.
     """
 
-    def __init__(self, num_features: int, time_steps: int):
+    def __init__(self, kind: str, num_features: int, time_steps: int):
         super().__init__()
-        self.norms = nn.ModuleList(nn.BatchNorm2d(num_features) for _ in range(time_steps))
+        self.norms = nn.ModuleList(_make_norm(kind, num_features) for _ in range(time_steps))
         self.step = 0
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -45,15 +54,16 @@ class SpikingConvBlock(nn.Module):
         bn_steps: int = 1,
         spike_slope: float = 25.0,
         bn_scale_threshold: bool = False,
+        norm: str = "batch",
     ):
         super().__init__()
         self.conv = nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=bias)
         if not use_bn:
             self.bn = nn.Identity()
         elif bn_steps > 1:
-            self.bn = PerStepBatchNorm(out_ch, bn_steps)
+            self.bn = PerStepNorm(norm, out_ch, bn_steps)
         else:
-            self.bn = nn.BatchNorm2d(out_ch)
+            self.bn = _make_norm(norm, out_ch)
         if bn_scale_threshold:
             # tdBN (Zheng et al. 2021): start the current's std at the LIF threshold
             for m in self.bn.modules():

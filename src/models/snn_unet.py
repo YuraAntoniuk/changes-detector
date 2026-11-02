@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 from torch.utils.checkpoint import checkpoint
 
-from src.models.blocks import FeatureFusion, PerStepBatchNorm, SpikingConvBlock, build_decoder, build_encoder
+from src.models.blocks import FeatureFusion, PerStepNorm, SpikingConvBlock, build_decoder, build_encoder
 
 
 def _spike_rate_report(model: nn.Module) -> dict[str, tuple[float, float]]:
@@ -21,7 +21,7 @@ def _reset_spike_stats(model: nn.Module) -> None:
 
 def _set_bn_step(model: nn.Module, t: int) -> None:
     for m in model.modules():
-        if isinstance(m, PerStepBatchNorm):
+        if isinstance(m, PerStepNorm):
             m.step = t
 
 
@@ -56,6 +56,7 @@ class SiameseSpikingUNet(nn.Module):
         spike_slope: float = 25.0,
         bn_scale_threshold: bool = False,
         readout: str = "spike",
+        norm: str = "batch",
         fusion_mode: str = "absdiff",
         upsample: str = "nearest",
         use_checkpointing: bool = False,
@@ -65,7 +66,7 @@ class SiameseSpikingUNet(nn.Module):
         self.readout = readout
         block_factory = lambda i, o: SpikingConvBlock(
             i, o, beta=beta, use_bn=use_bn, threshold=lif_threshold, bias=bias, bn_steps=bn_steps,
-            spike_slope=spike_slope, bn_scale_threshold=bn_scale_threshold,
+            spike_slope=spike_slope, bn_scale_threshold=bn_scale_threshold, norm=norm,
         )
         self.encoder_stages, self.bottleneck_block = build_encoder(
             in_ch, channels, bottleneck, block_factory, spiking=True
@@ -148,6 +149,7 @@ class SpikingUNet(nn.Module):
         spike_slope: float = 25.0,
         bn_scale_threshold: bool = False,
         readout: str = "spike",
+        norm: str = "batch",
         upsample: str = "nearest",
         use_checkpointing: bool = False,
     ):
@@ -156,7 +158,7 @@ class SpikingUNet(nn.Module):
         self.readout = readout
         block_factory = lambda i, o: SpikingConvBlock(
             i, o, beta=beta, use_bn=use_bn, threshold=lif_threshold, bias=bias, bn_steps=bn_steps,
-            spike_slope=spike_slope, bn_scale_threshold=bn_scale_threshold,
+            spike_slope=spike_slope, bn_scale_threshold=bn_scale_threshold, norm=norm,
         )
         self.encoder_stages, self.bottleneck_block = build_encoder(
             in_ch, channels, bottleneck, block_factory, spiking=True

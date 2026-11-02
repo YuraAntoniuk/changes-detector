@@ -31,6 +31,7 @@ def build_model(cfg: TrainConfig) -> torch.nn.Module:
         kwargs["spike_slope"] = mc.spike_slope
         kwargs["bn_scale_threshold"] = mc.bn_scale_threshold
         kwargs["readout"] = mc.readout
+        kwargs["norm"] = mc.norm
         kwargs["use_checkpointing"] = cfg.use_checkpointing
     if cfg.encoding.kind == "difference":
         if cfg.model == "snn":
