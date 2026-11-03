@@ -4,6 +4,7 @@ Master's thesis project: detecting changes of terrain objects in satellite image
 A Siamese spiking U-Net (LIF neurons, surrogate gradients, snnTorch) compares two co-registered images and outputs a per-pixel change mask. It is benchmarked against a conventional CNN of the same structure (FC-Siam-diff) on accuracy and on estimated energy.
 
 The method, datasets, compute plan and roadmap are in [PROJECT_PLAN.md](PROJECT_PLAN.md).
+The thesis experiments E1–E4 (one-click scripts, run names, where results go, how to re-run) are in [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## Setup
 
@@ -71,6 +72,8 @@ python evaluate.py --checkpoint checkpoints/E1_baseline/best.pt --split test --s
 python evaluate.py --checkpoint checkpoints/E1_baseline/best.pt --split train   # overfitting check
 ```
 
+**Training length.** By default (`--scheduler plateau`) each model trains until its validation F1 stops improving: the learning rate is halved after `--lr-patience 5` epochs without an F1 gain of at least `--min-delta 0.005`, and training stops after `--patience 15` such epochs or at `--epochs 100`, whichever comes first. The test model is always `best.pt` (best validation F1). `--scheduler cosine` restores the old fixed-length cosine schedule. The reason training stopped is written to `results/<run>/train_summary.json`.
+
 A checkpoint is saved every epoch (`last.pt`, plus `best.pt` by validation F1). The writes are atomic, so a killed instance never leaves a half-written file. Checkpoints load on both Windows and Linux. `--data-root` points to the dataset on another machine.
 
 ## Layout
@@ -81,7 +84,7 @@ train.py            training loop: TensorBoard logging, per-epoch checkpoints, r
 evaluate.py         test metrics, spike rates, operation counts and energy estimate
 src/config.py       all hyperparameters (dataclasses)
 src/data/           LEVIR-CD dataset (patch tiling, memory-mapped cache), augmentation
-src/encoding/       spike encoders: rate, difference (event-style), spectral-index (needs multispectral data)
+src/encoding/       spike encoders: rate (shared noise for both dates), ON/OFF difference (event-style), spectral-index (needs multispectral data)
 src/models/         spiking U-Nets, CNN baselines, shared building blocks
 src/pipeline.py     model factory, forward pass, portable checkpoint loading
 src/inference.py    tiled whole-scene inference

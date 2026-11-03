@@ -1,0 +1,120 @@
+{
+  "checkpoint": "checkpoints\\E1_baseline_es_seed1\\best.pt",
+  "checkpoint_epoch": 29,
+  "split": "train",
+  "model": "baseline",
+  "encoding": null,
+  "time_steps": 1,
+  "patch_size": 128,
+  "num_parameters": 981857,
+  "dense_macs_per_pass": 618397696.0,
+  "seeds": [
+    0
+  ],
+  "mean": {
+    "precision": 0.8377995007241751,
+    "precision_std": 0.0,
+    "recall": 0.7490448663102375,
+    "recall_std": 0.0,
+    "f1": 0.7909400872535773,
+    "f1_std": 0.0,
+    "iou": 0.6541777517889446,
+    "iou_std": 0.0,
+    "overall_accuracy": 0.9818288674515285,
+    "overall_accuracy_std": 0.0,
+    "ac_per_sample": 58574.553125,
+    "ac_per_sample_std": 0.0,
+    "mac_per_sample": 331640436.5312851,
+    "mac_per_sample_std": 0.0,
+    "energy_ratio_vs_ann": 0.5363084288883574,
+    "energy_ratio_vs_ann_std": 0.0
+  },
+  "per_seed": [
+    {
+      "seed": 0,
+      "num_samples": 28480,
+      "metrics": {
+        "precision": 0.8377995007241751,
+        "recall": 0.7490448663102375,
+        "f1": 0.7909400872535773,
+        "iou": 0.6541777517889446,
+        "overall_accuracy": 0.9818288674515285
+      },
+      "spike_rates": null,
+      "efficiency": {
+        "per_layer": {
+          "encoder_stages.0.block.conv": {
+            "ac": 58557.49382022472,
+            "mac": 13987906.073595505,
+            "dense_macs": 14155776.0
+          },
+          "encoder_stages.1.block.conv": {
+            "ac": 2.2247191011235956,
+            "mac": 26014541.865168538,
+            "dense_macs": 37748736.0
+          },
+          "encoder_stages.2.block.conv": {
+            "ac": 1.3752808988764045,
+            "mac": 21937306.28764045,
+            "dense_macs": 37748736.0
+          },
+          "encoder_stages.3.block.conv": {
+            "ac": 2.103370786516854,
+            "mac": 19510362.525842696,
+            "dense_macs": 37748736.0
+          },
+          "bottleneck_block.conv": {
+            "ac": 1.7797752808988765,
+            "mac": 22087602.364044942,
+            "dense_macs": 37748736.0
+          },
+          "decoder_stages.0.block.conv": {
+            "ac": 1.901123595505618,
+            "mac": 64799604.808988765,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.1.block.conv": {
+            "ac": 2.2651685393258427,
+            "mac": 46789482.62022472,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.2.block.conv": {
+            "ac": 1.9617977528089887,
+            "mac": 56377634.62247191,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.3.block.conv": {
+            "ac": 3.4078651685393258,
+            "mac": 59974998.69438202,
+            "dense_macs": 113246208.0
+          },
+          "head": {
+            "ac": 0.040203651685393256,
+            "mac": 160996.6689255618,
+            "dense_macs": 262144.0
+          }
+        },
+        "ac_per_sample": 58574.553125,
+        "mac_per_sample": 331640436.5312851,
+        "dense_macs_per_pass": 618397696.0,
+        "energy_j_per_sample": 0.001525598725141724,
+        "ann_equivalent_energy_j": 0.0028446294015999998,
+        "energy_ratio_vs_ann": 0.5363084288883574
+      },
+      "events": null
+    }
+  ],
+  "env": {
+    "timestamp": "2026-11-02 18:14:03",
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "cpu_count": 16,
+    "python": "3.12.10",
+    "torch": "2.14.1+cu132",
+    "cuda_available": true,
+    "cuda_version": "13.2",
+    "snntorch": "1.0.0",
+    "gpu": "NVIDIA GeForce GTX 1660 SUPER",
+    "gpu_memory_gb": 6.0
+  }
+}

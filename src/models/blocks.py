@@ -17,51 +17,47 @@ class ConvBlock(nn.Module):
         return self.act(self.bn(self.conv(x)))
 
 
-def _make_norm(kind: str, num_features: int) -> nn.Module:
-    if kind == "batch":
-        return nn.BatchNorm2d(num_features)
-    if kind == "group":
-        # per-sample statistics: train and eval modes compute the same function
-        return nn.GroupNorm(8, num_features)
-    raise ValueError(f"unknown norm {kind!r}")
+class _IntSpike(torch.autograd.Function):
+    """Integer spike S = clip(round(U), 0, D) with a rectangular
+    straight-through gradient inside [0, D] (SpikeYOLO, Luo et al., ECCV 2024)."""
+
+    @staticmethod
+    def forward(ctx, u, levels: int):
+        ctx.save_for_backward(u)
+        ctx.levels = levels
+        return torch.clamp(torch.round(u), 0, levels)
+
+    @staticmethod
+    def backward(ctx, grad):
+        (u,) = ctx.saved_tensors
+        inside = (u >= 0) & (u <= ctx.levels)
+        return grad * inside.to(grad.dtype), None
 
 
-class PerStepNorm(nn.Module):
-    """One norm per time step (BNTT, Kim & Panda 2021): layer activity grows
-    over the first steps as membranes charge, so statistics shared across T fit
-    no single step. The owning model sets `step` before each time step.
+class ILIF(nn.Module):
+    """Integer leaky integrate-and-fire neuron (I-LIF).
+
+    Training: U[t] = beta*U[t-1] + I[t];  S[t] = clip(round(U[t]), 0, D);
+    U[t] -= S[t] (soft reset). S is an integer 0..D.
+    Inference on spike-driven hardware: an integer k is emitted as k binary
+    spikes over D virtual time steps, so the next layer still performs only
+    accumulates (k of them); this is how OpCounter counts integer inputs.
     """
 
-    def __init__(self, kind: str, num_features: int, time_steps: int):
-        super().__init__()
-        self.norms = nn.ModuleList(_make_norm(kind, num_features) for _ in range(time_steps))
-        self.step = 0
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.norms[self.step](x)
-
-
-class IntegerLIF(nn.Module):
-    """I-LIF (Luo et al. 2024, SpikeYOLO): emits clip(round(mem), 0, levels).
-
-    An output of k stands for k binary spikes over `levels` virtual time steps
-    at inference, so it costs k accumulates per synapse (see OpCounter). The
-    clamp alone carries the gradient: a rectangular window over [0, levels].
-    """
-
-    def __init__(self, beta: float, levels: int):
+    def __init__(self, beta: float = 0.9, levels: int = 4):
         super().__init__()
         self.beta = beta
         self.levels = levels
 
     def init_leaky(self) -> torch.Tensor:
-        return torch.zeros(())
+        return torch.zeros(0)
 
-    def forward(self, cur: torch.Tensor, mem: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        mem = self.beta * mem + cur
-        clipped = mem.clamp(0, self.levels)
-        spk = clipped + (clipped.round() - clipped).detach()
-        return spk, mem - spk.detach()
+    def forward(self, cur: torch.Tensor, mem: torch.Tensor):
+        if mem.shape != cur.shape:
+            mem = torch.zeros_like(cur)
+        u = self.beta * mem + cur
+        spk = _IntSpike.apply(u, self.levels)
+        return spk, u - spk
 
 
 class SpikingConvBlock(nn.Module):
@@ -72,65 +68,29 @@ class SpikingConvBlock(nn.Module):
         beta: float = 0.9,
         use_bn: bool = True,
         spike_grad=None,
-        threshold: float = 1.0,
-        bias: bool = True,
-        bn_steps: int = 1,
-        spike_slope: float = 25.0,
-        bn_scale_threshold: bool = False,
-        norm: str = "batch",
-        neuron: str = "lif",
-        spike_levels: int = 4,
+        neuron: Literal["lif", "ilif"] = "lif",
+        levels: int = 4,
     ):
         super().__init__()
-        self.conv = nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=bias)
-        if not use_bn:
-            self.bn = nn.Identity()
-        elif bn_steps > 1:
-            self.bn = PerStepNorm(norm, out_ch, bn_steps)
-        else:
-            self.bn = _make_norm(norm, out_ch)
-        if bn_scale_threshold:
-            # tdBN (Zheng et al. 2021): start the current's std at the LIF threshold
-            for m in self.bn.modules():
-                if isinstance(m, nn.BatchNorm2d):
-                    nn.init.constant_(m.weight, threshold)
+        self.conv = nn.Conv2d(in_ch, out_ch, 3, padding=1)
+        self.bn = nn.BatchNorm2d(out_ch) if use_bn else nn.Identity()
         if neuron == "ilif":
-            self.lif = IntegerLIF(beta, spike_levels)
+            self.lif = ILIF(beta=beta, levels=levels)
         else:
             self.lif = snn.Leaky(
                 beta=beta,
-                threshold=threshold,
-                spike_grad=spike_grad or surrogate.fast_sigmoid(slope=spike_slope),
+                spike_grad=spike_grad or surrogate.fast_sigmoid(slope=25),
                 init_hidden=False,
             )
-        # differentiable spike rate for the regularizer, see spike_rate_penalty
-        self.track_rate = False
-        self.rate_sum, self.rate_steps = 0.0, 0
-        # integer inputs arrive as real binary spikes over virtual steps, see _binary_current
-        self.binary_inference = False
-        # float64: at float32 small increments vanish once the totals reach ~1e9
-        self.register_buffer("spike_count", torch.zeros((), dtype=torch.float64))
-        self.register_buffer("neuron_count", torch.zeros((), dtype=torch.float64))
+        self.register_buffer("spike_count", torch.zeros(()))
+        self.register_buffer("neuron_count", torch.zeros(()))
 
     def init_mem(self) -> torch.Tensor:
         return self.lif.init_leaky()
 
-    def _binary_current(self, x: torch.Tensor) -> torch.Tensor:
-        """Integer spike counts unrolled into 0/1 frames, one conv per virtual
-        step (SpikeYOLO, eqs. 12-15). The bias applies once, as in one real step."""
-        levels = self.lif.levels
-        cur = sum(self.conv((x >= d).float()) for d in range(1, levels + 1))
-        if self.conv.bias is not None:
-            cur = cur - (levels - 1) * self.conv.bias.view(1, -1, 1, 1)
-        return cur
-
     def forward(self, x: torch.Tensor, mem: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        cur = self._binary_current(x) if self.binary_inference else self.conv(x)
-        cur = self.bn(cur)
+        cur = self.bn(self.conv(x))
         spk, mem = self.lif(cur, mem)
-        if self.track_rate and self.training:
-            self.rate_sum = self.rate_sum + spk.mean()
-            self.rate_steps += 1
         # eval-only: keeps training fast and avoids double counting when
         # gradient checkpointing recomputes a time step
         if not self.training:

@@ -1,0 +1,163 @@
+{
+  "checkpoint": "checkpoints\\E6_snn_ilif_D4_seed1\\best.pt",
+  "checkpoint_epoch": 51,
+  "split": "test",
+  "model": "snn",
+  "neuron": "ilif",
+  "levels": 4,
+  "unit": "mean integer 0..D",
+  "layers": {
+    "encoder_stages.0.block": {
+      "change_cell_share": 0.05094262957572937,
+      "active_change": 0.32398732307612654,
+      "active_static": 0.33572817337157973,
+      "active_ratio": 0.965028701113926,
+      "mean_change": 0.4922610019460602,
+      "mean_static": 0.46897343325174773,
+      "mean_ratio": 1.0496564774103345
+    },
+    "encoder_stages.1.block": {
+      "change_cell_share": 0.05513012409210205,
+      "active_change": 0.20941744409036359,
+      "active_static": 0.2002236075367931,
+      "active_ratio": 1.0459178448869024,
+      "mean_change": 0.28333242110213747,
+      "mean_static": 0.2520570889586524,
+      "mean_ratio": 1.124080351291431
+    },
+    "encoder_stages.2.block": {
+      "change_cell_share": 0.06340956687927246,
+      "active_change": 0.20986421720547152,
+      "active_static": 0.18541907139806968,
+      "active_ratio": 1.1318372787819728,
+      "mean_change": 0.3066688468664343,
+      "mean_static": 0.24794480782460554,
+      "mean_ratio": 1.2368431892446392
+    },
+    "encoder_stages.3.block": {
+      "change_cell_share": 0.07797813415527344,
+      "active_change": 0.2084224389186826,
+      "active_static": 0.18022554320070644,
+      "active_ratio": 1.1564533817860376,
+      "mean_change": 0.32123784928179194,
+      "mean_static": 0.24831503701606314,
+      "mean_ratio": 1.2936705450544725
+    },
+    "bottleneck_block": {
+      "change_cell_share": 0.10333442687988281,
+      "active_change": 0.323088196444063,
+      "active_static": 0.2596081821301246,
+      "active_ratio": 1.2445223944525756,
+      "mean_change": 0.5854363936725917,
+      "mean_static": 0.4102611163573603,
+      "mean_ratio": 1.4269848404610783
+    },
+    "decoder_stages.0.block": {
+      "change_cell_share": 0.07797813415527344,
+      "active_change": 0.341773513746545,
+      "active_static": 0.22219760976174222,
+      "active_ratio": 1.5381511714415899,
+      "mean_change": 0.7044638052491256,
+      "mean_static": 0.2710565828278048,
+      "mean_ratio": 2.598954793496578
+    },
+    "decoder_stages.1.block": {
+      "change_cell_share": 0.06340956687927246,
+      "active_change": 0.3817632311277302,
+      "active_static": 0.3016838933603082,
+      "active_ratio": 1.265441210253082,
+      "mean_change": 0.8987409419778989,
+      "mean_static": 0.3884020636393952,
+      "mean_ratio": 2.3139448167616288
+    },
+    "decoder_stages.2.block": {
+      "change_cell_share": 0.05513012409210205,
+      "active_change": 0.39254078687035776,
+      "active_static": 0.41431396511203494,
+      "active_ratio": 0.9474476361524781,
+      "mean_change": 0.8982726057647605,
+      "mean_static": 0.651831950294109,
+      "mean_ratio": 1.3780739120864764
+    },
+    "decoder_stages.3.block": {
+      "change_cell_share": 0.05094262957572937,
+      "active_change": 0.37509204882437835,
+      "active_static": 0.5492811128742301,
+      "active_ratio": 0.6828781111034923,
+      "mean_change": 0.8839353265508372,
+      "mean_static": 1.315371641011841,
+      "mean_ratio": 0.6720042450290898
+    },
+    "overall": {
+      "change_cell_share": 0.0565632789031319,
+      "active_change": 0.3036433370742142,
+      "active_static": 0.33129394612875757,
+      "active_ratio": 0.9165375359928946,
+      "mean_change": 0.5541349920234249,
+      "mean_static": 0.55784096991336,
+      "mean_ratio": 0.9933565691840263
+    }
+  },
+  "tiles": [
+    {
+      "bin": "0 %",
+      "tiles": 5693,
+      "tile_share": 0.6949462890625,
+      "ops_ratio": 0.42622627346002717,
+      "ac_ratio": 0.40358341299687756,
+      "mac_ratio": 0.022642860463149585,
+      "energy_ratio": 0.10160483257123433
+    },
+    {
+      "bin": "0-1 %",
+      "tiles": 178,
+      "tile_share": 0.021728515625,
+      "ops_ratio": 0.4428289186070384,
+      "ac_ratio": 0.4202203273162245,
+      "mac_ratio": 0.02260859129081384,
+      "energy_ratio": 0.10482561185268387
+    },
+    {
+      "bin": "1-5 %",
+      "tiles": 392,
+      "tile_share": 0.0478515625,
+      "ops_ratio": 0.4579099904899836,
+      "ac_ratio": 0.43535763675055966,
+      "mac_ratio": 0.02255235373942392,
+      "energy_ratio": 0.10773102179931603
+    },
+    {
+      "bin": "5-20 %",
+      "tiles": 956,
+      "tile_share": 0.11669921875,
+      "ops_ratio": 0.5133345492315134,
+      "ac_ratio": 0.4907943728288969,
+      "mac_ratio": 0.022540176402616668,
+      "energy_ratio": 0.1185651623908791
+    },
+    {
+      "bin": "> 20 %",
+      "tiles": 973,
+      "tile_share": 0.1187744140625,
+      "ops_ratio": 0.6067016628064037,
+      "ac_ratio": 0.5842147727733605,
+      "mac_ratio": 0.022486890033043168,
+      "energy_ratio": 0.1367897803582659
+    }
+  ],
+  "pearson_change_share_vs_ops": 0.8241765486818671,
+  "num_tiles": 8192,
+  "env": {
+    "timestamp": "2026-11-02 21:19:10",
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "cpu_count": 16,
+    "python": "3.12.10",
+    "torch": "2.14.1+cu132",
+    "cuda_available": true,
+    "cuda_version": "13.2",
+    "snntorch": "1.0.0",
+    "gpu": "NVIDIA GeForce GTX 1660 SUPER",
+    "gpu_memory_gb": 6.0
+  }
+}

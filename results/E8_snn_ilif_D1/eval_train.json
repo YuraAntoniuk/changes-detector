@@ -1,0 +1,133 @@
+{
+  "checkpoint": "checkpoints\\E8_snn_ilif_D1\\best.pt",
+  "checkpoint_epoch": 6,
+  "split": "train",
+  "model": "snn",
+  "encoding": "direct",
+  "time_steps": 1,
+  "patch_size": 128,
+  "num_parameters": 981857,
+  "dense_macs_per_pass": 618397696.0,
+  "seeds": [
+    0
+  ],
+  "mean": {
+    "precision": 0.6450030936037427,
+    "precision_std": 0.0,
+    "recall": 0.6483793864942886,
+    "recall_std": 0.0,
+    "f1": 0.6466868282498786,
+    "f1_std": 0.0,
+    "iou": 0.47785453444068504,
+    "iou_std": 0.0,
+    "overall_accuracy": 0.9674881260046798,
+    "overall_accuracy_std": 0.0,
+    "ac_per_sample": 142667638.3391854,
+    "ac_per_sample_std": 0.0,
+    "mac_per_sample": 13987906.073595505,
+    "mac_per_sample_std": 0.0,
+    "energy_ratio_vs_ann": 0.06775759342689562,
+    "energy_ratio_vs_ann_std": 0.0,
+    "spike_rate_overall": 0.24574178966825977,
+    "spike_rate_overall_std": 0.0
+  },
+  "per_seed": [
+    {
+      "seed": 0,
+      "num_samples": 28480,
+      "metrics": {
+        "precision": 0.6450030936037427,
+        "recall": 0.6483793864942886,
+        "f1": 0.6466868282498786,
+        "iou": 0.47785453444068504,
+        "overall_accuracy": 0.9674881260046798
+      },
+      "spike_rates": {
+        "encoder_stages.0.block": 0.19114342164457515,
+        "encoder_stages.1.block": 0.1455733395694347,
+        "encoder_stages.2.block": 0.13791241592235778,
+        "encoder_stages.3.block": 0.21616325807035638,
+        "bottleneck_block": 0.19987549513913272,
+        "decoder_stages.0.block": 0.21831995931903966,
+        "decoder_stages.1.block": 0.27076191419965767,
+        "decoder_stages.2.block": 0.22268206992845857,
+        "decoder_stages.3.block": 0.5308521399337254,
+        "overall": 0.24574178966825977
+      },
+      "efficiency": {
+        "per_layer": {
+          "encoder_stages.0.block.conv": {
+            "ac": 58557.49382022472,
+            "mac": 13987906.073595505,
+            "dense_macs": 14155776.0
+          },
+          "encoder_stages.1.block.conv": {
+            "ac": 10930755.246067416,
+            "mac": 0.0,
+            "dense_macs": 37748736.0
+          },
+          "encoder_stages.2.block.conv": {
+            "ac": 8142573.761797753,
+            "mac": 0.0,
+            "dense_macs": 37748736.0
+          },
+          "encoder_stages.3.block.conv": {
+            "ac": 8383619.68988764,
+            "mac": 0.0,
+            "dense_macs": 37748736.0
+          },
+          "bottleneck_block.conv": {
+            "ac": 13243747.95505618,
+            "mac": 0.0,
+            "dense_macs": 37748736.0
+          },
+          "decoder_stages.0.block.conv": {
+            "ac": 23955097.95505618,
+            "mac": 0.0,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.1.block.conv": {
+            "ac": 23933006.81797753,
+            "mac": 0.0,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.2.block.conv": {
+            "ac": 27915511.661797754,
+            "mac": 0.0,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.3.block.conv": {
+            "ac": 25965608.465730336,
+            "mac": 0.0,
+            "dense_macs": 113246208.0
+          },
+          "head": {
+            "ac": 139159.29199438202,
+            "mac": 0.0,
+            "dense_macs": 262144.0
+          }
+        },
+        "ac_per_sample": 142667638.3391854,
+        "mac_per_sample": 13987906.073595505,
+        "dense_macs_per_pass": 618397696.0,
+        "energy_j_per_sample": 0.00019274524244380616,
+        "ann_equivalent_energy_j": 0.0028446294015999998,
+        "energy_ratio_vs_ann": 0.06775759342689562
+      },
+      "events": null
+    }
+  ],
+  "env": {
+    "timestamp": "2026-11-02 19:09:03",
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "cpu_count": 16,
+    "python": "3.12.10",
+    "torch": "2.14.1+cu132",
+    "cuda_available": true,
+    "cuda_version": "13.2",
+    "snntorch": "1.0.0",
+    "gpu": "NVIDIA GeForce GTX 1660 SUPER",
+    "gpu_memory_gb": 6.0
+  }
+}

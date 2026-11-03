@@ -6,9 +6,8 @@ from pathlib import Path
 import torch
 
 from src.config import TrainConfig
-from src.encoding.encoders import encode_batch
-from src.models.baseline_cnn import FCEF, FCSiamDiff
-from src.models.blocks import SpikingConvBlock
+from src.encoding.encoders import difference_probs, encode_batch, gated_probs
+from src.models.baseline_cnn import FCEF, FCSiamDiff, SingleStreamUNet
 from src.models.snn_unet import SiameseSpikingUNet, SpikingUNet
 
 # encoding.kind -> (siamese model builder, single-stream model builder)
@@ -18,26 +17,32 @@ _MODEL_BUILDERS = {
 }
 
 
+def _single_stream_in_ch(cfg: TrainConfig) -> int:
+    """Input channels of the single-stream models for 3-band (RGB) images."""
+    if cfg.encoding.kind == "gated":
+        return 12  # ON/OFF (6) + gated t1 (3) + gated t2 (3)
+    return 6 if cfg.encoding.polarity else 1
+
+
 def build_model(cfg: TrainConfig) -> torch.nn.Module:
-    siamese_cls, single_stream_cls = _MODEL_BUILDERS[cfg.model]
     mc = cfg.model_cfg
+    if cfg.model == "ann_twin":
+        return SingleStreamUNet(
+            in_ch=_single_stream_in_ch(cfg),
+            channels=mc.channels, bottleneck=mc.bottleneck, upsample=mc.upsample,
+        )
+    siamese_cls, single_stream_cls = _MODEL_BUILDERS[cfg.model]
     kwargs = {"channels": mc.channels, "bottleneck": mc.bottleneck, "upsample": mc.upsample}
     if cfg.model == "snn":
         kwargs["beta"] = mc.beta
-        kwargs["lif_threshold"] = mc.lif_threshold
-        kwargs["bias"] = mc.bias
-        kwargs["use_bn"] = mc.use_bn
-        kwargs["bn_steps"] = cfg.encoding.time_steps if mc.bn_per_step else 1
-        kwargs["spike_slope"] = mc.spike_slope
-        kwargs["bn_scale_threshold"] = mc.bn_scale_threshold
-        kwargs["readout"] = mc.readout
-        kwargs["norm"] = mc.norm
-        kwargs["neuron"] = mc.neuron
-        kwargs["spike_levels"] = mc.spike_levels
         kwargs["use_checkpointing"] = cfg.use_checkpointing
-    if cfg.encoding.kind == "difference":
+        kwargs["neuron"] = mc.neuron
+        kwargs["levels"] = mc.levels
+    if cfg.encoding.kind in ("difference", "gated"):
         if cfg.model == "snn":
-            kwargs["in_ch"] = 2  # ON + OFF event channels
+            kwargs["in_ch"] = _single_stream_in_ch(cfg)
+        elif cfg.encoding.kind == "gated":
+            raise ValueError("gated encoding is for --model snn or ann_twin")
         return single_stream_cls(**kwargs)
     return siamese_cls(fusion_mode=mc.fusion_mode, **kwargs)
 
@@ -45,30 +50,19 @@ def build_model(cfg: TrainConfig) -> torch.nn.Module:
 def forward_pass(model: torch.nn.Module, img1: torch.Tensor, img2: torch.Tensor, cfg: TrainConfig):
     # Only the SNN models consume spike-encoded input; the ANN baselines
     # (FCSiamDiff / FCEF) always take raw pixel tensors directly.
+    if cfg.model == "ann_twin":
+        e = cfg.encoding
+        if e.kind == "gated":
+            return model(gated_probs(img1, img2, e.diff_threshold, e.diff_gain, e.mask_dilation))
+        if not e.polarity:
+            raise ValueError("ann_twin needs ON/OFF polarity")
+        return model(difference_probs(img1, img2, e.diff_threshold, e.diff_gain))
     if cfg.model != "snn":
         return model(img1, img2)
     encoded = encode_batch(img1, img2, cfg.encoding)
     if isinstance(encoded, tuple):
         return model(*encoded)
     return model(encoded)
-
-
-def enable_spike_tracking(model: torch.nn.Module) -> None:
-    for m in model.modules():
-        if isinstance(m, SpikingConvBlock):
-            m.track_rate = True
-
-
-def spike_rate_penalty(model: torch.nn.Module) -> torch.Tensor:
-    """Mean spike rate of the last forward pass, averaged per layer rather than
-    per neuron: each layer's operation count is of the same order, whereas a
-    per-neuron mean would be dominated by the large shallow layers."""
-    rates = []
-    for m in model.modules():
-        if isinstance(m, SpikingConvBlock) and m.rate_steps:
-            rates.append(m.rate_sum / m.rate_steps)
-            m.rate_sum, m.rate_steps = 0.0, 0
-    return torch.stack(rates).mean()
 
 
 class _PortableUnpickler(pickle.Unpickler):
@@ -98,4 +92,18 @@ def load_checkpoint(path: str | Path, map_location="cpu") -> dict:
         # class default and no longer match their weights
         if "upsample" not in vars(cfg.model_cfg):
             cfg.model_cfg.upsample = "transpose"
+        # checkpoints from before these options existed used the old encodings
+        enc = vars(cfg.encoding)
+        enc.setdefault("polarity", False)
+        enc.setdefault("diff_gain", 1.0)
+        enc.setdefault("shared_noise", False)
+        enc.setdefault("mask_dilation", 3)
+        enc.setdefault("input_levels", 4)
+        mcfg = vars(cfg.model_cfg)
+        mcfg.setdefault("neuron", "lif")
+        mcfg.setdefault("levels", 4)
+        # checkpoints from before early stopping existed used cosine annealing
+        if "scheduler" not in vars(cfg):
+            cfg.scheduler = "cosine"
+            cfg.patience, cfg.lr_patience, cfg.lr_factor, cfg.min_delta = 15, 5, 0.5, 0.005
     return ckpt

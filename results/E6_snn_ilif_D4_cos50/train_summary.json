@@ -1,0 +1,17 @@
+{
+  "run_name": "E6_snn_ilif_D4_cos50",
+  "model": "snn",
+  "encoding": "direct",
+  "time_steps": 1,
+  "epochs_logged": 50,
+  "max_epochs": 50,
+  "scheduler": "cosine",
+  "patience": null,
+  "min_delta": null,
+  "stop_reason": "reached the maximum of 50 epochs",
+  "best_epoch": 47,
+  "best_val_f1": 0.799795,
+  "best_val_iou": 0.666382,
+  "mean_epoch_seconds": 79.619898,
+  "this_session_seconds": 3983.8481340408325
+}

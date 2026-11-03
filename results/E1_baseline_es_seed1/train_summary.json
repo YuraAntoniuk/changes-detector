@@ -1,0 +1,17 @@
+{
+  "run_name": "E1_baseline_es_seed1",
+  "model": "baseline",
+  "encoding": null,
+  "time_steps": null,
+  "epochs_logged": 45,
+  "max_epochs": 100,
+  "scheduler": "plateau",
+  "patience": 15,
+  "min_delta": 0.005,
+  "stop_reason": "early stopping: no val-F1 improvement >= 0.005 for 15 epochs",
+  "best_epoch": 29,
+  "best_val_f1": 0.789741,
+  "best_val_iou": 0.652539,
+  "mean_epoch_seconds": 61.62130666666666,
+  "this_session_seconds": 2775.365624189377
+}

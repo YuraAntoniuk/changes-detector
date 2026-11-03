@@ -3,10 +3,10 @@ import argparse
 import torch
 from torch.utils.data import DataLoader
 
-from src.metrics import OpCounter, RegionSpikeCounter, SegMetricsAccumulator, summarize_spike_rates
+from src.metrics import OpCounter, SegMetricsAccumulator, summarize_spike_rates
 from src.config import RESULTS_DIR, DataConfig, TrainConfig
 from src.data.dataset import LEVIRCDDataset
-from src.models.blocks import SpikingConvBlock
+from src.encoding.encoders import difference_probs, event_mask
 from src.pipeline import build_model, forward_pass, load_checkpoint
 from src.results import append_csv_row, env_info, mean_std, write_json
 
@@ -25,10 +25,6 @@ def parse_args():
         help="evaluate once per seed (spike encoding is random) and report mean/std; e.g. --seeds 0 1 2",
     )
     p.add_argument("--per-layer", action="store_true", help="print per-layer operation counts")
-    p.add_argument(
-        "--binary-inference", action="store_true",
-        help="integer-spike models: run real 0/1 spikes over virtual steps instead of integers",
-    )
     return p.parse_args()
 
 
@@ -37,33 +33,44 @@ def evaluate_once(model, dl, cfg: TrainConfig, device, seed: int) -> dict:
     torch.manual_seed(seed)
     if hasattr(model, "reset_spike_stats"):
         model.reset_spike_stats()
-    is_snn = hasattr(model, "spike_rate_report")
     ops = OpCounter(model)
-    regions = RegionSpikeCounter([m for m in model.modules() if isinstance(m, SpikingConvBlock)]) if is_snn else None
     metrics = SegMetricsAccumulator()
     num_samples = 0
+    e = cfg.encoding
+    event_based = cfg.model != "baseline" and e.kind in ("difference", "gated")
+    ev = {"pixels": 0.0, "event": 0.0, "mask": 0.0, "change": 0.0, "change_in_mask": 0.0}
     with torch.no_grad():
         for img1, img2, label in dl:
             img1, img2, label = img1.to(device), img2.to(device), label.to(device)
-            if regions:
-                regions.set_mask(label)
             logits = forward_pass(model, img1, img2, cfg)
             metrics.update(logits, label)
             num_samples += img1.shape[0]
+            if event_based:
+                on_off = difference_probs(img1, img2, e.diff_threshold, e.diff_gain)
+                events = event_mask(on_off, 0)
+                mask = event_mask(on_off, e.mask_dilation) if e.kind == "gated" else events
+                ev["pixels"] += label.numel()
+                ev["event"] += events.sum().item()
+                ev["mask"] += mask.sum().item()
+                ev["change"] += label.sum().item()
+                ev["change_in_mask"] += (label * mask).sum().item()
     ops.remove()
-    if regions:
-        regions.remove()
 
+    is_snn = hasattr(model, "spike_rate_report")
     time_steps = cfg.encoding.time_steps if is_snn else 1
-    if any(getattr(m, "binary_inference", False) for m in model.modules()):
-        time_steps *= cfg.model_cfg.spike_levels  # each conv ran once per virtual step
     return {
         "seed": seed,
         "num_samples": num_samples,
         "metrics": metrics.compute(),
         "spike_rates": summarize_spike_rates(model.spike_rate_report()) if is_snn else None,
-        "spike_regions": regions.summary(num_samples) if is_snn else None,
         "efficiency": ops.summary(num_samples, time_steps=time_steps),
+        # share of pixels with an ON/OFF event, share inside the (dilated) input
+        # mask, and share of true change pixels that the mask covers at all
+        "events": {
+            "event_fraction": ev["event"] / ev["pixels"],
+            "mask_fraction": ev["mask"] / ev["pixels"],
+            "change_coverage": ev["change_in_mask"] / max(1.0, ev["change"]),
+        } if event_based else None,
     }
 
 
@@ -83,10 +90,6 @@ def main() -> None:
     model = build_model(cfg).to(device)
     model.load_state_dict(ckpt["model_state"])
     model.eval()
-    if args.binary_inference:
-        for m in model.modules():
-            if isinstance(m, SpikingConvBlock):
-                m.binary_inference = True
     is_snn = hasattr(model, "spike_rate_report")
     time_steps = cfg.encoding.time_steps if is_snn else 1
 
@@ -99,8 +102,10 @@ def main() -> None:
             m, s = mean_std([r["metrics"][k] for r in runs])
             print(f"  {k}: {m:.4f} ± {s:.4f} over seeds {seeds}")
     if is_snn:
-        print("spike rates (output, per neuron per step):", last["spike_rates"])
-        print("spike rates by ground-truth region:", last["spike_regions"])
+        unit = "mean integer spike 0..D" if cfg.model_cfg.neuron == "ilif" else "spikes"
+        print(f"spike rates (output, {unit} per neuron per step):", last["spike_rates"])
+    if last["events"]:
+        print("input events:", {k: round(v, 4) for k, v in last["events"].items()})
 
     eff = last["efficiency"]
     p = cfg.data.patch_size
@@ -120,7 +125,6 @@ def main() -> None:
 
     # ---- plain-text records (see src/results.py) ----
     run_name = cfg.run_name or "unnamed"
-    split_label = f"{args.split}_binary" if args.binary_inference else args.split
     agg = {}
     for k in ("precision", "recall", "f1", "iou", "overall_accuracy"):
         agg[k], agg[f"{k}_std"] = mean_std([r["metrics"][k] for r in runs])
@@ -130,15 +134,13 @@ def main() -> None:
         agg["spike_rate_overall"], agg["spike_rate_overall_std"] = mean_std(
             [r["spike_rates"]["overall"] for r in runs]
         )
-        for k in ("rate_changed", "rate_unchanged", "neuron_updates_per_sample"):
-            agg[k] = mean_std([r["spike_regions"][k] for r in runs])[0]
 
-    write_json(RESULTS_DIR / run_name / f"eval_{split_label}.json", {
+    write_json(RESULTS_DIR / run_name / f"eval_{args.split}.json", {
         "checkpoint": str(args.checkpoint),
         "checkpoint_epoch": ckpt.get("epoch"),
         "split": args.split,
         "model": cfg.model,
-        "encoding": cfg.encoding.kind if is_snn else None,
+        "encoding": cfg.encoding.kind if cfg.model != "baseline" else None,
         "time_steps": time_steps,
         "patch_size": p,
         "num_parameters": sum(t.numel() for t in model.parameters()),
@@ -151,9 +153,9 @@ def main() -> None:
     append_csv_row(RESULTS_DIR / "summary.csv", {
         "timestamp": env_info()["timestamp"],
         "run_name": run_name,
-        "split": split_label,
+        "split": args.split,
         "model": cfg.model,
-        "encoding": cfg.encoding.kind if is_snn else "",
+        "encoding": cfg.encoding.kind if cfg.model != "baseline" else "",
         "time_steps": time_steps,
         "epoch": ckpt.get("epoch"),
         "n_seeds": len(seeds),
@@ -164,16 +166,15 @@ def main() -> None:
         "iou": agg["iou"],
         "iou_std": agg["iou_std"],
         "spike_rate": agg.get("spike_rate_overall", ""),
-        "spike_rate_changed": agg.get("rate_changed", ""),
-        "spike_rate_unchanged": agg.get("rate_unchanged", ""),
-        "neuron_updates_per_sample": agg.get("neuron_updates_per_sample", ""),
         "ac_per_sample": agg["ac_per_sample"],
         "mac_per_sample": agg["mac_per_sample"],
         "dense_macs_per_pass": eff["dense_macs_per_pass"],
         "energy_ratio_vs_ann": agg["energy_ratio_vs_ann"] if is_snn else "",
+        "mask_fraction": last["events"]["mask_fraction"] if last["events"] else "",
+        "change_coverage": last["events"]["change_coverage"] if last["events"] else "",
         "num_parameters": sum(t.numel() for t in model.parameters()),
     })
-    print(f"saved: {RESULTS_DIR / run_name / f'eval_{split_label}.json'} and {RESULTS_DIR / 'summary.csv'}")
+    print(f"saved: {RESULTS_DIR / run_name / f'eval_{args.split}.json'} and {RESULTS_DIR / 'summary.csv'}")
 
 
 if __name__ == "__main__":

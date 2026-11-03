@@ -47,46 +47,6 @@ def summarize_spike_rates(report: dict[str, tuple[float, float]]) -> dict[str, f
     return out
 
 
-class RegionSpikeCounter:
-    """Spike rate of the given layers split by the ground-truth mask.
-
-    Call `set_mask` before each forward pass. In a downsampled layer a neuron
-    counts as "changed" if its cell contains any changed pixel, so deep layers
-    lean towards "changed". `neuron_updates` counts neurons x time steps: each
-    update costs a BatchNorm scale and a LIF decay that OpCounter leaves out.
-    """
-
-    def __init__(self, layers: list[nn.Module]):
-        self.mask: torch.Tensor | None = None
-        self.spikes = {"changed": 0.0, "unchanged": 0.0}
-        self.neurons = {"changed": 0.0, "unchanged": 0.0}
-        self.handles = [m.register_forward_hook(self._hook) for m in layers]
-
-    def set_mask(self, mask: torch.Tensor) -> None:
-        self.mask = mask.float()
-
-    def _hook(self, m, inp, out):
-        spk = out[0]
-        changed = nn.functional.adaptive_max_pool2d(self.mask, spk.shape[-2:])
-        changed_spikes = (spk * changed).sum().item()
-        changed_neurons = changed.sum().item() * spk.shape[1]
-        self.spikes["changed"] += changed_spikes
-        self.spikes["unchanged"] += spk.sum().item() - changed_spikes
-        self.neurons["changed"] += changed_neurons
-        self.neurons["unchanged"] += spk.numel() - changed_neurons
-
-    def remove(self) -> None:
-        for h in self.handles:
-            h.remove()
-
-    def summary(self, num_samples: int) -> dict[str, float]:
-        return {
-            "rate_changed": self.spikes["changed"] / max(1.0, self.neurons["changed"]),
-            "rate_unchanged": self.spikes["unchanged"] / max(1.0, self.neurons["unchanged"]),
-            "neuron_updates_per_sample": sum(self.neurons.values()) / max(1, num_samples),
-        }
-
-
 def _dense_macs(m: nn.Module, x: torch.Tensor, out: torch.Tensor) -> int:
     """Dense multiply-accumulates of one conv call, summed over the batch."""
     kh, kw = m.kernel_size
@@ -101,9 +61,11 @@ class OpCounter:
 
     Every Conv2d / ConvTranspose2d input element fans out to
     `dense_macs / input_numel` synapses. Per element:
-      * 0          -> no operation (event-driven hardware skips it)
-      * integer k  -> k accumulates (AC) per synapse: k binary spikes
-      * other real -> one multiply-accumulate (MAC) per synapse
+      * 0               -> no operation (event-driven hardware skips it)
+      * integer k >= 1  -> k accumulates (AC) per synapse: a binary spike (k=1)
+                           or an I-LIF integer spike sent as k spikes over D
+                           virtual time steps
+      * other real      -> one multiply-accumulate (MAC) per synapse
 
     This keeps the estimate honest for layers whose input is not binary:
     the SNN's first layer when fed raw values, the decoder convs after the
@@ -124,12 +86,15 @@ class OpCounter:
             x = inp[0]
             dense = _dense_macs(m, x, out)
             fanout = dense / x.numel()
-            is_int = x == x.round()
-            spikes = x[is_int].abs().sum().item()
-            reals = (~is_int).sum().item()
+            # positive integers k (binary spikes k=1, I-LIF spikes k=1..D) are
+            # k accumulates each; any other non-zero value is a full MAC
+            nonzero = x != 0
+            is_int = nonzero & (x > 0) & (x == torch.round(x))
+            acs = x[is_int].sum().item()
+            macs = (nonzero & ~is_int).sum().item()
             s = self.stats.setdefault(name, {"ac": 0.0, "mac": 0.0, "dense_macs": 0.0})
-            s["ac"] += spikes * fanout
-            s["mac"] += reals * fanout
+            s["ac"] += acs * fanout
+            s["mac"] += macs * fanout
             s["dense_macs"] += dense
 
         return hook

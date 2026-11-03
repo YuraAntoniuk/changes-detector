@@ -1,0 +1,17 @@
+{
+  "run_name": "E3_ann_twin_g4",
+  "model": "ann_twin",
+  "encoding": null,
+  "time_steps": null,
+  "epochs_logged": 72,
+  "max_epochs": 100,
+  "scheduler": "plateau",
+  "patience": 15,
+  "min_delta": 0.005,
+  "stop_reason": "early stopping: no val-F1 improvement >= 0.005 for 15 epochs",
+  "best_epoch": 65,
+  "best_val_f1": 0.618137,
+  "best_val_iou": 0.447321,
+  "mean_epoch_seconds": 52.63052916666666,
+  "this_session_seconds": 3793.6192321777344
+}

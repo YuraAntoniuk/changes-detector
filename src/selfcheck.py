@@ -22,7 +22,8 @@ from src.losses import BCEDiceLoss
 from src.pipeline import build_model, forward_pass, load_checkpoint
 
 SPLITS = ("train", "val", "test")
-COMBOS = (("snn", "rate"), ("snn", "difference"), ("baseline", "rate"), ("baseline", "difference"))
+COMBOS = (("snn", "rate"), ("snn", "difference"), ("baseline", "rate"), ("baseline", "difference"),
+          ("ann_twin", "difference"))
 
 
 @dataclass

@@ -1,0 +1,17 @@
+{
+  "run_name": "E1_baseline_es",
+  "model": "baseline",
+  "encoding": null,
+  "time_steps": null,
+  "epochs_logged": 52,
+  "max_epochs": 100,
+  "scheduler": "plateau",
+  "patience": 15,
+  "min_delta": 0.005,
+  "stop_reason": "early stopping: no val-F1 improvement >= 0.005 for 15 epochs",
+  "best_epoch": 36,
+  "best_val_f1": 0.793242,
+  "best_val_iou": 0.657334,
+  "mean_epoch_seconds": 65.54626538461538,
+  "this_session_seconds": 3411.130551338196
+}

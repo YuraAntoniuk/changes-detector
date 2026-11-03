@@ -1,0 +1,12 @@
+{
+  "run_name": "E1_baseline_50ep",
+  "model": "baseline",
+  "encoding": null,
+  "time_steps": null,
+  "epochs_logged": 50,
+  "best_epoch": 49,
+  "best_val_f1": 0.813113,
+  "best_val_iou": 0.685081,
+  "mean_epoch_seconds": 82.147852,
+  "this_session_seconds": 2701.975407600403
+}

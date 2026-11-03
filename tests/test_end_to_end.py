@@ -8,7 +8,6 @@ import app
 import evaluate
 import train
 from src.pipeline import load_checkpoint
-from src.results import build_comparison
 from src.selfcheck import run_checks
 from tests.conftest import PATCH_SIZE
 
@@ -64,10 +63,6 @@ def test_train_resume_evaluate(model_kind, levir_root, out_dirs, monkeypatch, ca
     assert (res / "smoke" / "eval_train.json").exists()
     summary = (res / "summary.csv").read_text(encoding="utf-8").strip().splitlines()
     assert len(summary) == 1 + 2 and summary[0].startswith("timestamp,run_name,split")
-    table = build_comparison(res / "summary.csv", res / "comparison.csv", "smoke")
-    assert len(table) == 1
-    if model_kind == "baseline":
-        assert float(table[0]["ops_vs_baseline"]) == 1
 
 
 def test_ui_detection_and_selfcheck(levir_root, out_dirs, monkeypatch):
@@ -108,3 +103,74 @@ def test_ui_detection_and_selfcheck(levir_root, out_dirs, monkeypatch):
     results = run_checks(levir_root, checkpoint_dir=out_dirs / "checkpoints", overfit=False)
     failed = [r for r in results if r.status == "FAIL"]
     assert not failed, failed
+
+
+def test_early_stopping(levir_root, out_dirs, monkeypatch, capsys):
+    """With a huge --min-delta no epoch counts as an improvement after the
+    first one, so training must stop after `patience` further epochs, well
+    before --epochs, and say why in the summary."""
+    import json
+
+    common = ["--data-root", levir_root, "--num-workers", 0]
+    run_cli(
+        train, monkeypatch, "--model", "baseline", "--patch-size", PATCH_SIZE,
+        "--crops-per-image", 1, "--batch-size", 2, "--epochs", 20, "--max-steps-per-epoch", 1,
+        "--patience", 2, "--lr-patience", 1, "--min-delta", 10, "--run-name", "es", *common,
+    )
+    assert "early stopping" in capsys.readouterr().out
+    res = out_dirs / "results" / "es"
+    rows = (res / "train_log.csv").read_text(encoding="utf-8").strip().splitlines()
+    assert len(rows) == 1 + 3, "epoch 0 sets the reference, epochs 1-2 exhaust patience=2"
+    summary = json.loads((res / "train_summary.json").read_text(encoding="utf-8"))
+    assert summary["stop_reason"].startswith("early stopping") and summary["epochs_logged"] == 3
+
+    # resuming a run that already stopped must not train further
+    run_cli(train, monkeypatch, "--resume", out_dirs / "checkpoints" / "es" / "last.pt", *common)
+    assert "already finished" in capsys.readouterr().out
+    rows_after = (res / "train_log.csv").read_text(encoding="utf-8").strip().splitlines()
+    assert rows_after == rows
+
+
+def test_event_density_script(levir_root, out_dirs, monkeypatch, capsys):
+    import event_density
+
+    monkeypatch.setattr(event_density, "RESULTS_DIR", out_dirs / "results")
+    run_cli(event_density, monkeypatch, "--split", "val", "--data-root", levir_root,
+            "--thresholds", 0.1, 0.3, "--dilations", 0, 2)
+    out = capsys.readouterr().out
+    assert "coverage" in out
+    rows = (out_dirs / "results" / "event_density_val.csv").read_text(encoding="utf-8").strip().splitlines()
+    assert len(rows) == 1 + 4
+
+
+@pytest.mark.parametrize("model_args", [
+    ["--model", "snn", "--encoding", "direct", "--time-steps", 1, "--neuron", "ilif", "--levels", 4],
+    ["--model", "baseline"],
+])
+def test_spike_zones_script(model_args, levir_root, out_dirs, monkeypatch, capsys):
+    import json
+
+    import spike_zones
+
+    monkeypatch.setattr(spike_zones, "RESULTS_DIR", out_dirs / "results")
+    common = ["--data-root", levir_root, "--num-workers", 0]
+    run_cli(train, monkeypatch, *model_args, "--patch-size", PATCH_SIZE, "--crops-per-image", 2,
+            "--batch-size", 2, "--epochs", 1, "--max-steps-per-epoch", 2, "--run-name", "zones", *common)
+    best = out_dirs / "checkpoints" / "zones" / "best.pt"
+    run_cli(evaluate, monkeypatch, "--checkpoint", best, "--split", "test", "--batch-size", 2, *common)
+    run_cli(spike_zones, monkeypatch, "--checkpoint", best, "--split", "test", "--batch-size", 2, *common)
+    out = capsys.readouterr().out
+    assert "activity by zone" in out and "operations per tile" in out
+
+    res = out_dirs / "results" / "zones"
+    zones = json.loads((res / "spike_zones_test.json").read_text(encoding="utf-8"))
+    ev = json.loads((res / "eval_test.json").read_text(encoding="utf-8"))
+    # per-tile operation counts must add up to the OpCounter totals of evaluate.py
+    n = zones["num_tiles"]
+    tiles = [t for t in zones["tiles"] if t["tiles"]]
+    assert sum(t["tiles"] for t in tiles) == n
+    ops_mean = sum(t["ops_ratio"] * t["tiles"] for t in tiles) / n
+    m = ev["mean"]
+    assert ops_mean == pytest.approx((m["ac_per_sample"] + m["mac_per_sample"]) / ev["dense_macs_per_pass"], rel=1e-6)
+    assert 0 <= zones["layers"]["overall"]["active_change"] <= 1
+    assert (out_dirs / "results" / "spike_zones_tiles.csv").exists()

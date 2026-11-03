@@ -4,11 +4,10 @@ import torch.nn as nn
 
 from src.config import TrainConfig
 from src.data.dataset import LEVIRCDDataset
-from src.encoding.encoders import difference_encode, encode_batch, rate_encode
+from src.encoding.encoders import difference_encode, encode_batch, gated_probs, rate_encode, rate_encode_pair
 from src.losses import BCEDiceLoss
-from src.metrics import OpCounter, RegionSpikeCounter, SegMetricsAccumulator
-from src.models.blocks import IntegerLIF, PerStepNorm
-from src.pipeline import build_model, enable_spike_tracking, forward_pass, spike_rate_penalty
+from src.metrics import OpCounter, SegMetricsAccumulator
+from src.pipeline import build_model, forward_pass
 from tests.conftest import IMAGE_SIZE, PATCH_SIZE
 
 
@@ -27,237 +26,47 @@ def test_difference_encode_is_silent_where_nothing_changed():
     img2 = img1.clone()
     img2[:, :, :8] = (img2[:, :, :8] + 0.6).clamp(max=1.0)
     spikes = difference_encode(img1, img2, time_steps=8, threshold=0.1)
-    assert spikes.shape == (8, 2, 2, 16, 16)
+    assert spikes.shape == (8, 2, 1, 16, 16)
     assert spikes[:, :, :, 8:].sum() == 0
     assert spikes[:, :, :, :8].sum() > 0
 
 
-def test_difference_encode_separates_polarity_and_applies_gain():
+def test_difference_encode_on_off_polarity():
     img1 = torch.full((1, 3, 8, 8), 0.5)
     img2 = img1.clone()
-    img2[:, :, :4] = 1.0  # brighter: ON only
-    img2[:, :, 4:] = 0.0  # darker: OFF only
-    spikes = difference_encode(img1, img2, time_steps=8, threshold=0.1, gain=10.0)
-    on, off = spikes[:, :, 0], spikes[:, :, 1]
-    assert on[:, :, :4].mean() == 1 and off[:, :, :4].sum() == 0
-    assert off[:, :, 4:].mean() == 1 and on[:, :, 4:].sum() == 0
+    img2[:, :, :4] = 1.0  # top half brighter
+    img2[:, 0, 4:] = 0.0  # bottom half darker in channel 0 only
+    spikes = difference_encode(img1, img2, time_steps=50, threshold=0.1, polarity=True, gain=5.0)
+    assert spikes.shape == (50, 1, 6, 8, 8)
+    on, off = spikes[:, :, :3], spikes[:, :, 3:]
+    assert on[..., :4, :].mean() == 1 and on[..., 4:, :].sum() == 0
+    assert off[:, :, 0, 4:].mean() == 1 and off[:, :, 1:].sum() == 0 and off[..., :4, :].sum() == 0
 
 
-def test_rate_pair_shares_randomness():
-    img1 = torch.rand(2, 3, 32, 32)
+def test_shared_noise_rate_is_silent_on_unchanged_pixels():
+    img1 = torch.rand(2, 3, 16, 16)
     img2 = img1.clone()
-    img2[:, :, 16:] = 1 - img2[:, :, 16:]
-    s1, s2 = encode_batch(img1, img2, TrainConfig().encoding)
-    assert (s1 != s2)[:, :, :, :16].sum() == 0, "unchanged pixels must fire identically"
-    assert (s1 != s2)[:, :, :, 16:].sum() > 0
+    img2[:, :, :4] = 1 - img2[:, :, :4]
+    s1, s2 = rate_encode_pair(img1, img2, time_steps=16)
+    assert s1.shape == s2.shape == (16, 2, 3, 16, 16)
+    assert (s1 - s2)[..., 4:, :].abs().sum() == 0
+    assert (s1 - s2)[..., :4, :].abs().sum() > 0
+    # rate still tracks intensity
+    s, _ = rate_encode_pair(torch.full((1, 1, 32, 32), 0.3), torch.zeros(1, 1, 32, 32), 400)
+    assert abs(s.mean().item() - 0.3) < 0.01
 
 
-def test_spike_rate_penalty_is_differentiable_and_clears_state():
-    cfg = TrainConfig()
-    cfg.encoding.time_steps = 2
-    model = build_model(cfg)
-    enable_spike_tracking(model)
-    img1, img2 = torch.rand(2, 2, 3, 32, 32)
-    forward_pass(model, img1, img2, cfg)
-    penalty = spike_rate_penalty(model)
-    assert 0 <= penalty.item() <= 1
-    penalty.backward()
-    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.parameters())
-    assert all(m.rate_steps == 0 for m in model.modules() if hasattr(m, "rate_steps"))
+def test_old_checkpoint_configs_keep_old_encodings(tmp_path):
+    from src.pipeline import load_checkpoint
 
-
-def test_silent_input_stays_silent_without_bias_and_bn():
-    cfg = TrainConfig()
+    cfg = TrainConfig(model="snn")
     cfg.encoding.kind = "difference"
-    cfg.encoding.time_steps = 2
-    cfg.model_cfg.bias = False
-    cfg.model_cfg.use_bn = False
-    model = build_model(cfg).eval()
-    img = torch.rand(1, 3, 32, 32)
-    with torch.no_grad():
-        forward_pass(model, img, img, cfg)
-    assert all(s == 0 for s, _ in model.spike_rate_report().values())
-
-
-@pytest.mark.parametrize("encoding", ["rate", "difference"])
-def test_per_step_batchnorm_gives_each_time_step_its_own_statistics(encoding):
-    cfg = TrainConfig()
-    cfg.encoding.kind = encoding
-    cfg.encoding.time_steps = 3
-    cfg.model_cfg.bn_per_step = True
-    model = build_model(cfg)
-    img1, img2 = torch.rand(2, 2, 3, 32, 32)
-    forward_pass(model, img1, img2, cfg).sum().backward()
-    per_step = [m for m in model.modules() if isinstance(m, PerStepNorm)]
-    assert per_step and all(len(m.norms) == 3 for m in per_step)
-    for m in per_step:
-        assert all(n.num_batches_tracked > 0 and n.weight.grad is not None for n in m.norms)
-    # membranes charge over time, so deep layers must not share one mean across steps
-    means = [n.running_mean for n in per_step[-1].norms]
-    assert not torch.equal(means[0], means[1])
-
-
-def test_per_step_batchnorm_survives_gradient_checkpointing():
-    cfg = TrainConfig()
-    cfg.encoding.time_steps = 2
-    cfg.model_cfg.bn_per_step = True
-    cfg.use_checkpointing = True
-    model = build_model(cfg)
-    img1, img2 = torch.rand(2, 2, 3, 32, 32)
-    forward_pass(model, img1, img2, cfg).sum().backward()
-    assert all(p.grad is not None for p in model.parameters())
-
-
-@pytest.mark.parametrize("encoding", ["rate", "difference"])
-def test_group_norm_gives_identical_output_in_train_and_eval(encoding):
-    cfg = TrainConfig()
-    cfg.encoding.kind = encoding
-    cfg.encoding.time_steps = 3
-    cfg.model_cfg.norm = "group"
-    cfg.model_cfg.bn_per_step = True
-    model = build_model(cfg)
-    assert not any(isinstance(m, nn.BatchNorm2d) for m in model.modules())
-    img1, img2 = torch.rand(2, 2, 3, 32, 32)
-    outs = []
-    for train in (True, False):
-        model.train(train)
-        torch.manual_seed(0)
-        with torch.no_grad():
-            outs.append(forward_pass(model, img1, img2, cfg))
-    assert torch.equal(outs[0], outs[1])
-
-
-def test_integer_lif_rounds_clips_and_passes_gradient_inside_the_window():
-    lif = IntegerLIF(beta=0.5, levels=4)
-    cur = torch.tensor([-1.0, 0.4, 1.6, 9.0], requires_grad=True)
-    spk, mem = lif(cur, lif.init_leaky())
-    assert spk.tolist() == [0, 0, 2, 4]
-    assert mem.detach().tolist() == pytest.approx([-1.0, 0.4, -0.4, 5.0])
-    spk.sum().backward()
-    assert cur.grad.tolist() == [0, 1, 1, 0]
-
-
-@pytest.mark.parametrize("time_steps", [1, 2])
-def test_integer_snn_on_direct_input_costs_macs_only_in_the_first_conv(time_steps):
-    cfg = TrainConfig()
-    cfg.encoding.kind = "direct"
-    cfg.encoding.time_steps = time_steps
-    cfg.model_cfg.neuron = "ilif"
-    cfg.model_cfg.norm = "group"
-    cfg.model_cfg.bn_per_step = True
-    model = build_model(cfg)
-    img1, img2 = torch.rand(2, 2, 3, 32, 32)
-    forward_pass(model, img1, img2, cfg).sum().backward()
-    assert all(p.grad is not None for p in model.parameters())
-    model.eval()
-    ops = OpCounter(model)
-    with torch.no_grad():
-        forward_pass(model, img1, img2, cfg)
-    ops.remove()
-    assert ops.stats["encoder_stages.0.block.conv"]["mac"] > 0
-    rest = {k: s for k, s in ops.stats.items() if k != "encoder_stages.0.block.conv"}
-    assert all(s["mac"] == 0 for s in rest.values())
-    assert sum(s["ac"] for s in rest.values()) > 0
-
-
-def test_multilevel_encoding_is_unbiased_integer_and_shares_noise():
-    cfg = TrainConfig().encoding
-    cfg.kind = "multilevel"
-    cfg.time_steps = 400
-    cfg.levels = 4
-    img = torch.tensor([0.0, 0.3, 1.0]).view(1, 3, 1, 1).expand(1, 3, 8, 8)
-    s1, s2 = encode_batch(img, img.clone(), cfg)
-    assert torch.equal(s1, s2)
-    assert set(s1.unique().tolist()) <= {0.0, 1.0, 2.0, 3.0, 4.0}
-    means = s1.mean(dim=(0, 1, 3, 4))
-    assert means[0] == 0 and means[2] == 4 and abs(means[1] - 1.2) < 0.05
-
-
-@pytest.mark.parametrize("norm", ["group", "batch"])
-def test_real_binary_spikes_reproduce_the_integer_network(norm):
-    cfg = TrainConfig()
-    cfg.encoding.kind = "multilevel"
-    cfg.encoding.time_steps = 2
-    cfg.model_cfg.neuron = "ilif"
-    cfg.model_cfg.norm = norm
-    cfg.model_cfg.bn_per_step = True
-    model = build_model(cfg).eval()
-    img1, img2 = torch.rand(2, 2, 3, 32, 32)
-    outs = []
-    for binary in (False, True):
-        for m in model.modules():
-            if hasattr(m, "binary_inference"):
-                m.binary_inference = binary
-        torch.manual_seed(0)
-        with torch.no_grad():
-            outs.append(forward_pass(model, img1, img2, cfg))
-    assert torch.allclose(outs[0], outs[1], atol=1e-4)
-    # every conv input of the spiking blocks is now 0/1
-    ops = OpCounter(model)
-    with torch.no_grad():
-        forward_pass(model, img1, img2, cfg)
-    ops.remove()
-    assert all(s["mac"] == 0 for s in ops.stats.values())
-
-
-def test_op_counter_counts_integer_k_as_k_accumulates():
-    conv = nn.Conv2d(1, 4, 3, padding=1)
-    ops = OpCounter(conv)
-    x = torch.zeros(1, 1, 4, 4)
-    x[0, 0, 0, 0] = 3.0
-    conv(x)
-    ops.remove()
-    assert ops.stats[""]["ac"] == 3 * 4 * 9
-    assert ops.stats[""]["mac"] == 0
-
-
-def test_bn_per_step_off_keeps_checkpoint_layout():
-    keys = build_model(TrainConfig()).state_dict().keys()
-    assert "encoder_stages.0.block.bn.weight" in keys
-
-
-@pytest.mark.parametrize("encoding", ["rate", "difference"])
-def test_membrane_readout_costs_macs_only_in_the_head(encoding):
-    cfg = TrainConfig()
-    cfg.encoding.kind = encoding
-    cfg.encoding.time_steps = 2
-    cfg.model_cfg.readout = "membrane"
-    model = build_model(cfg)
-    img1, img2 = torch.rand(2, 2, 3, 32, 32)
-    forward_pass(model, img1, img2, cfg).sum().backward()
-    assert all(p.grad is not None for p in model.parameters())
-    model.eval()
-    ops = OpCounter(model)
-    with torch.no_grad():
-        forward_pass(model, img1, img2, cfg)
-    ops.remove()
-    assert ops.stats["head"]["mac"] > 0
-    assert all(s["mac"] == 0 for name, s in ops.stats.items() if name != "head")
-
-
-def test_bn_scale_threshold_initialises_every_norm():
-    cfg = TrainConfig()
-    cfg.encoding.time_steps = 2
-    cfg.model_cfg.lif_threshold = 2.0
-    cfg.model_cfg.bn_per_step = True
-    cfg.model_cfg.bn_scale_threshold = True
-    norms = [m for m in build_model(cfg).modules() if isinstance(m, nn.BatchNorm2d)]
-    assert norms and all((n.weight == 2.0).all() for n in norms)
-
-
-def test_region_spike_counter_splits_by_mask():
-    layer = nn.Identity()
-    counter = RegionSpikeCounter([layer])
-    mask = torch.zeros(1, 1, 4, 4)
-    mask[:, :, :2] = 1
-    counter.set_mask(mask)
-    spk = torch.zeros(1, 2, 4, 4)
-    spk[:, :, :2] = 1
-    # the hook reads out[0], as SpikingConvBlock returns (spk, mem)
-    counter._hook(layer, None, (spk, None))
-    s = counter.summary(1)
-    assert s["rate_changed"] == 1 and s["rate_unchanged"] == 0
-    assert s["neuron_updates_per_sample"] == 32
+    for k in ("polarity", "diff_gain", "shared_noise"):
+        delattr(cfg.encoding, k)  # simulate a config pickled before these fields existed
+    torch.save({"config": cfg}, tmp_path / "old.pt")
+    loaded = load_checkpoint(tmp_path / "old.pt")["config"]
+    assert loaded.encoding.polarity is False and loaded.encoding.shared_noise is False
+    assert build_model(loaded).encoder_stages[0].block.conv.in_channels == 1
 
 
 def test_encode_batch_dispatch_and_spectral_guard():
@@ -274,6 +83,7 @@ def test_encode_batch_dispatch_and_spectral_guard():
 @pytest.mark.parametrize("upsample", ["nearest", "transpose"])
 @pytest.mark.parametrize("model_kind,encoding", [
     ("snn", "rate"), ("snn", "difference"), ("baseline", "rate"), ("baseline", "difference"),
+    ("ann_twin", "difference"), ("snn", "gated"), ("ann_twin", "gated"), ("snn", "direct"),
 ])
 def test_every_model_runs_forward_and_backward(model_kind, encoding, upsample):
     cfg = TrainConfig(model=model_kind)
@@ -358,3 +168,126 @@ def test_transpose_upsampling_feeds_real_values_to_the_decoder():
         forward_pass(model, torch.rand(1, 3, 32, 32), torch.rand(1, 3, 32, 32), cfg)
     ops.remove()
     assert all(ops.stats[f"decoder_stages.{i}.block.conv"]["mac"] > 0 for i in range(4))
+
+
+def test_ann_twin_mirrors_the_difference_snn():
+    cfg = TrainConfig(model="snn")
+    cfg.encoding.kind = "difference"
+    snn = build_model(cfg)
+    cfg.model = "ann_twin"
+    ann = build_model(cfg)
+    # identical layer structure and parameter count: only LIF vs ReLU differs
+    assert sum(p.numel() for p in snn.parameters()) == sum(p.numel() for p in ann.parameters())
+    img1 = torch.rand(1, 3, 32, 32)
+    assert forward_pass(ann, img1, img1, cfg).shape == (1, 1, 32, 32)
+
+
+def test_gated_encoding_is_silent_far_from_changes_and_shows_appearance_near_them():
+    img1 = torch.full((1, 3, 32, 32), 0.4)
+    img2 = img1.clone()
+    img2[:, :, 10:14, 10:14] = 0.9  # a small new bright object
+    probs = gated_probs(img1, img2, threshold=0.1, gain=4.0, dilation=2)
+    assert probs.shape == (1, 12, 32, 32)
+    assert probs[..., 20:, :].sum() == 0 and probs[..., :, 20:].sum() == 0  # far away: silent
+    on, t1, t2 = probs[:, 0:3], probs[:, 6:9], probs[:, 9:12]
+    assert on[..., 11, 11].min() > 0
+    # appearance of both dates inside the object and in the 2-pixel ring, not beyond
+    assert torch.allclose(t1[..., 9, 9], torch.tensor(0.4)) and torch.allclose(t2[..., 11, 11], torch.tensor(0.9))
+    assert t1[..., 7, 11].sum() == 0  # 3 pixels away: outside the dilated mask
+    spikes = encode_batch(img1, img2, TrainConfig(model="snn").encoding.__class__(kind="gated", time_steps=4))
+    assert spikes.shape == (4, 1, 12, 32, 32)
+    assert spikes[..., 20:, :].sum() == 0
+
+
+def test_ilif_emits_clipped_integers_with_straight_through_gradient():
+    from src.models.blocks import ILIF
+
+    n = ILIF(beta=0.9, levels=4)
+    u = torch.tensor([-1.0, 0.4, 0.6, 2.2, 3.7, 9.0], requires_grad=True)
+    s, mem = n(u, n.init_leaky())
+    assert s.tolist() == [0.0, 0.0, 1.0, 2.0, 4.0, 4.0]
+    assert torch.allclose(mem, u - s)  # soft reset keeps the remainder
+    s.sum().backward()
+    assert u.grad.tolist() == [0.0, 1.0, 1.0, 1.0, 1.0, 0.0]
+
+
+def test_ilif_siamese_model_trains_and_counts_integer_spikes_as_accumulates():
+    cfg = TrainConfig(model="snn")
+    cfg.encoding.kind = "direct"
+    cfg.encoding.time_steps = 1
+    cfg.model_cfg.neuron = "ilif"
+    cfg.model_cfg.levels = 4
+    model = build_model(cfg)
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    label = (torch.rand(2, 1, 32, 32) > 0.9).float()
+    BCEDiceLoss()(forward_pass(model, img1, img2, cfg), label).backward()
+    assert all(p.grad is not None for p in model.parameters())
+
+    model.eval()
+    ops = OpCounter(model)
+    with torch.no_grad():
+        forward_pass(model, img1, img2, cfg)
+    ops.remove()
+    eff = ops.summary(2, time_steps=1)
+    first = [v for k, v in eff["per_layer"].items() if k.startswith("encoder_stages.0")][0]
+    assert first["mac"] > 0 and first["ac"] == 0  # direct coding: raw pixels -> MACs only in layer 1
+    deeper = [v for k, v in eff["per_layer"].items() if not k.startswith("encoder_stages.0") and k != "head"]
+    assert sum(v["mac"] for v in deeper) == 0 and sum(v["ac"] for v in deeper) > 0
+
+
+def test_op_counter_integer_input_counts_k_accumulates():
+    conv = nn.Conv2d(1, 1, 1, bias=False)
+    ops = OpCounter(conv)
+    conv(torch.tensor([[[[0.0, 1.0], [3.0, 0.5]]]]))
+    ops.remove()
+    s = ops.stats[""]
+    assert s["ac"] == 4 and s["mac"] == 1  # 1 + 3 accumulates, 0.5 is a MAC
+
+
+def test_old_checkpoints_default_to_binary_lif(tmp_path):
+    from src.pipeline import load_checkpoint
+
+    cfg = TrainConfig(model="snn")
+    for k in ("neuron", "levels"):
+        delattr(cfg.model_cfg, k)
+    torch.save({"config": cfg}, tmp_path / "old.pt")
+    assert load_checkpoint(tmp_path / "old.pt")["config"].model_cfg.neuron == "lif"
+
+
+def test_multilevel_encoding_is_integer_unbiased_and_silent_on_equal_pixels():
+    from src.encoding.encoders import multilevel_encode_pair
+
+    x = torch.tensor([0.0, 0.3, 0.55, 1.0]).view(1, 4, 1, 1).expand(1, 4, 50, 50).contiguous()
+    torch.manual_seed(0)
+    s1, s2 = multilevel_encode_pair(x, x, time_steps=200, levels=4)
+    assert s1.shape == (200, 1, 4, 50, 50)
+    assert set(s1.unique().tolist()) <= {0.0, 1.0, 2.0, 3.0, 4.0}
+    assert torch.equal(s1, s2)  # shared noise: unchanged pixels give no difference
+    means = s1.mean(dim=(0, 1, 3, 4)) / 4
+    assert torch.allclose(means, x[0, :, 0, 0], atol=0.01)
+    assert s1[:, :, 0].max() == 0 and s1[:, :, 3].min() == 4  # 0 and 1 are exact
+
+
+def test_multilevel_siamese_ilif_has_no_macs_at_all():
+    cfg = TrainConfig(model="snn")
+    cfg.encoding.kind = "multilevel"
+    cfg.encoding.time_steps = 1
+    cfg.encoding.input_levels = 4
+    cfg.model_cfg.neuron = "ilif"
+    cfg.model_cfg.levels = 4
+    model = build_model(cfg)
+    img1, img2 = torch.rand(2, 2, 3, 32, 32)
+    label = (torch.rand(2, 1, 32, 32) > 0.9).float()
+    BCEDiceLoss()(forward_pass(model, img1, img2, cfg), label).backward()
+    assert all(p.grad is not None for p in model.parameters())
+
+    model.eval()
+    ops = OpCounter(model)
+    with torch.no_grad():
+        forward_pass(model, img1, img2, cfg)
+    ops.remove()
+    eff = ops.summary(2, time_steps=1)
+    first = [v for k, v in eff["per_layer"].items() if k.startswith("encoder_stages.0")][0]
+    assert first["ac"] > 0 and first["mac"] == 0  # integer input spikes -> accumulates in layer 1
+    print({k: v["mac"] for k, v in eff["per_layer"].items() if v["mac"]})
+    assert eff["mac_per_sample"] == 0
