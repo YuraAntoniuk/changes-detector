@@ -1,0 +1,17 @@
+{
+  "run_name": "E6_snn_ilif_D4_repro",
+  "model": "snn",
+  "encoding": "direct",
+  "time_steps": 1,
+  "epochs_logged": 40,
+  "max_epochs": 100,
+  "scheduler": "plateau",
+  "patience": 15,
+  "min_delta": 0.005,
+  "stop_reason": "early stopping: no val-F1 improvement >= 0.005 for 15 epochs",
+  "best_epoch": 24,
+  "best_val_f1": 0.80547,
+  "best_val_iou": 0.674298,
+  "mean_epoch_seconds": 40.02302,
+  "this_session_seconds": 274.1306540966034
+}

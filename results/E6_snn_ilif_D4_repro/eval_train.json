@@ -1,0 +1,133 @@
+{
+  "checkpoint": "checkpoints/E6_snn_ilif_D4_repro/best.pt",
+  "checkpoint_epoch": 24,
+  "split": "train",
+  "model": "snn",
+  "encoding": "direct",
+  "time_steps": 1,
+  "patch_size": 128,
+  "num_parameters": 981857,
+  "dense_macs_per_pass": 618397696.0,
+  "seeds": [
+    0
+  ],
+  "mean": {
+    "precision": 0.7506949565492513,
+    "precision_std": 0.0,
+    "recall": 0.850977848893551,
+    "recall_std": 0.0,
+    "f1": 0.79769697423866,
+    "f1_std": 0.0,
+    "iou": 0.6634741537128681,
+    "iou_std": 0.0,
+    "overall_accuracy": 0.9801924994822299,
+    "overall_accuracy_std": 0.0,
+    "ac_per_sample": 235903578.65551263,
+    "ac_per_sample_std": 0.0,
+    "mac_per_sample": 13987906.073595505,
+    "mac_per_sample_std": 0.0,
+    "energy_ratio_vs_ann": 0.09725610955609575,
+    "energy_ratio_vs_ann_std": 0.0,
+    "spike_rate_overall": 0.48424925363873295,
+    "spike_rate_overall_std": 0.0
+  },
+  "per_seed": [
+    {
+      "seed": 0,
+      "num_samples": 28480,
+      "metrics": {
+        "precision": 0.7506949565492513,
+        "recall": 0.850977848893551,
+        "f1": 0.79769697423866,
+        "iou": 0.6634741537128681,
+        "overall_accuracy": 0.9801924994822299
+      },
+      "spike_rates": {
+        "encoder_stages.0.block": 0.39808462764439956,
+        "encoder_stages.1.block": 0.23833697029713835,
+        "encoder_stages.2.block": 0.2168533839536517,
+        "encoder_stages.3.block": 0.25668825299552317,
+        "bottleneck_block": 0.43074508838439257,
+        "decoder_stages.0.block": 0.2506390003675825,
+        "decoder_stages.1.block": 0.33499214086639745,
+        "decoder_stages.2.block": 0.5018274200096559,
+        "decoder_stages.3.block": 1.1574934712956462,
+        "overall": 0.48424925363873295
+      },
+      "efficiency": {
+        "per_layer": {
+          "encoder_stages.0.block.conv": {
+            "ac": 58557.49382022472,
+            "mac": 13987906.073595505,
+            "dense_macs": 14155776.0
+          },
+          "encoder_stages.1.block.conv": {
+            "ac": 25596868.378651686,
+            "mac": 0.0,
+            "dense_macs": 37748736.0
+          },
+          "encoder_stages.2.block.conv": {
+            "ac": 16230397.186516853,
+            "mac": 0.0,
+            "dense_macs": 37748736.0
+          },
+          "encoder_stages.3.block.conv": {
+            "ac": 16591250.791011237,
+            "mac": 0.0,
+            "dense_macs": 37748736.0
+          },
+          "bottleneck_block.conv": {
+            "ac": 20018266.86741573,
+            "mac": 0.0,
+            "dense_macs": 37748736.0
+          },
+          "decoder_stages.0.block.conv": {
+            "ac": 31850303.13707865,
+            "mac": 0.0,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.1.block.conv": {
+            "ac": 30082238.373033706,
+            "mac": 0.0,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.2.block.conv": {
+            "ac": 37859950.3247191,
+            "mac": 0.0,
+            "dense_macs": 113246208.0
+          },
+          "decoder_stages.3.block.conv": {
+            "ac": 57312317.15898877,
+            "mac": 0.0,
+            "dense_macs": 113246208.0
+          },
+          "head": {
+            "ac": 303428.9442766854,
+            "mac": 0.0,
+            "dense_macs": 262144.0
+          }
+        },
+        "ac_per_sample": 235903578.65551263,
+        "mac_per_sample": 13987906.073595505,
+        "dense_macs_per_pass": 618397696.0,
+        "energy_j_per_sample": 0.00027665758872850066,
+        "ann_equivalent_energy_j": 0.0028446294015999998,
+        "energy_ratio_vs_ann": 0.09725610955609575
+      },
+      "events": null
+    }
+  ],
+  "env": {
+    "timestamp": "2026-11-04 10:27:34",
+    "os": "Windows-11-10.0.26200-SP0",
+    "cpu": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+    "cpu_count": 22,
+    "python": "3.12.12",
+    "torch": "2.14.1+cu132",
+    "cuda_available": true,
+    "cuda_version": "13.2",
+    "snntorch": "1.0.0",
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "gpu_memory_gb": 6.0
+  }
+}
